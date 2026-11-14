@@ -16,7 +16,7 @@ Nothing in this repository is a system image. You download the system yourself (
   (KernelSU, Magisk or APatch installed on the tablet) or temporary (a boot-time root you
   re-apply after each restart). OneOS only works while root is available.
 - USB debugging on, and the tablet plugged in while setup runs (setup takes about 15 minutes).
-- About 16 GB free on the tablet's data partition.
+- About 16-23 GB free on the tablet's data partition.
 - The tablet's security update should be current. Check it with:
 
   ```
