@@ -75,7 +75,9 @@ cat "$f"'
 files logs.stage 120 stage '
 S=/data/local/tmp/oneos
 [ -e "$S" ] || [ -L "$S" ] || [ ! -d /data/local/tmp/lineage_stage ] || [ -L /data/local/tmp/lineage_stage ] || S=/data/local/tmp/lineage_stage
-for f in "$S"/*.log; do [ -f "$f" ] && printf "%s\n" "$f"; done
+for f in "$S"/*.log "$S"/logs/*.log; do
+  [ -f "$f" ] && [ ! -L "$f" ] && printf "%s\n" "$f"
+done
 true'
 
 #: The guest's logs in its /data (takeover.log, call_audio.log, audio_keeper.log, backlight.log, ...),

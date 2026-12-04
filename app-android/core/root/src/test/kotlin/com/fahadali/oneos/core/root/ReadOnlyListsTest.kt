@@ -45,6 +45,10 @@ class ReadOnlyListsTest {
         assertEquals(listOf("logs.ssids", "logs.input"), ids.take(2))
         assertTrue(cmds.take(2).all { it.target.startsWith("memory/") })
         for (id in listOf("logs.reason", "logs.current", "logs.stage", "logs.guest", "logs.host", "logs.diag", "logs.capture")) assertTrue(id, id in ids)
+        // The failure watcher writes a bounded, redacted-at-export death log under stage/logs/.
+        val stage = cmds.first { it.id == "logs.stage" }.command
+        assertTrue(stage, stage.contains("/logs/*.log"))
+        assertTrue(stage, stage.contains("[ ! -L"))
         val code = cmds.joinToString("\n") { it.command }
         for (bad in listOf(".mp4", "oneos_rec", ".png", "shot_", "screencap", "/sdcard", "/storage", "PreSharedKey", "psk")) {
             assertFalse("collect.list mentions $bad", code.contains(bad, ignoreCase = true))
