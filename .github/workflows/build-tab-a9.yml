@@ -60,7 +60,8 @@ jobs:
           fi
           echo "Using SDK manager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || test ${PIPESTATUS[1]} -eq 0
-          "$SDKMANAGER" "platforms;android-37"
+          # API 37 is currently published on the Android 17 preview channel.
+          "$SDKMANAGER" --channel=3 "platforms;android-37"
 
       - name: Make Gradle wrapper executable
         run: chmod +x app-android/gradlew
