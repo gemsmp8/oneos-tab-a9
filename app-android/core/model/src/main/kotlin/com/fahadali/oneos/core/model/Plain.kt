@@ -30,6 +30,8 @@ enum class FixAction {
     SEND_REPORT,
     SWITCH,
     SHOW_PROGRESS,
+    /** Turn off the app whose kernel tool stops the switch (0.5.10; it stays installed, OneOS can turn it back on). */
+    TURN_OFF_TOOL_APP,
     /** A newer OneOS from its release (0.4.42, AppUpdater): download it and install it as root. */
     APP_UPDATE,
 }
@@ -85,19 +87,20 @@ object Plain {
         val all = profiles.filter { it.enabled }.map { it.label.removePrefix("Galaxy ") }
         val names = all.filter { l -> all.none { l.startsWith("$it (") } }
         val list = when (names.size) {
-            0 -> "the tablets listed in About"
+            0 -> "the phones listed in About"
             1 -> "the Galaxy " + names.single()
             else -> "the Galaxy " + names.dropLast(1).joinToString(", ") + " and " + names.last()
         }
         if ("OneOS works on $list.".length <= PlainMessage.MAX_LINE) return list
-        val families = names.map { n -> listOf("Z Fold", "Z Flip").firstOrNull { n.startsWith(it) } ?: n.take(1) }.distinct()
-        return "${names.size} Galaxy tablets so far: ${families.dropLast(1).joinToString(", ")} and ${families.last()} models; the README lists them"
+        val families = names.map { n -> listOf("Z Fold", "Z Flip", "Tab").firstOrNull { n.startsWith(it) } ?: n.take(1) }.distinct()
+        val kind = if ("Tab" in families) "phones and tablets" else "phones"
+        return "${names.size} Galaxy $kind so far: ${families.dropLast(1).joinToString(", ")} and ${families.last()} models; the README lists them"
     }
 
     /** [of] with the facts read from [report] and the phone's [facts]. */
     fun of(finding: Finding, report: GateReport, facts: DeviceFacts?, installedReusable: Boolean = true): PlainMessage {
         val need = when (report.phase) {
-            GatePhase.SWITCH -> SpaceRule.LAUNCH_BYTES
+            GatePhase.SWITCH -> report.launchBytes
             GatePhase.PREPARE -> report.image?.let { SpaceRule.toStage(it, report.set) }
         }
         return of(
@@ -122,7 +125,7 @@ object Plain {
     ): PlainMessage {
         val system = image?.name ?: Images.OTHER_SYSTEM
         val sys = Sentence.start(system)
-        val yourPhone = phone?.let { "your ${it.label}" } ?: "your tablet"
+        val yourPhone = phone?.let { "your ${it.label}" } ?: "your phone"
         val r = f.reason
         fun m(title: String, line: String, action: FixAction, label: String? = defaultLabel(action)) =
             PlainMessage(title, line, action, label, f.level)
@@ -134,7 +137,7 @@ object Plain {
                 SwitchGates.R_ROOT_UNCHECKED -> m("Root not checked yet", "Allow OneOS when your root app asks.", FixAction.TRY_AGAIN)
                 // KernelSU and APatch hide su from apps they have not allowed: with a root app found, it is a grant.
                 SwitchGates.R_ROOT_NO_SU -> if (facts.rootApp == null) {
-                    m("OneOS needs a rooted tablet", "Install Magisk, KernelSU or APatch, then open OneOS again.", FixAction.TRY_AGAIN)
+                    m("OneOS needs a rooted phone", "Install Magisk, KernelSU or APatch, then open OneOS again.", FixAction.TRY_AGAIN)
                 } else {
                     allowRoot(f, facts.rootApp)
                 }
@@ -142,22 +145,25 @@ object Plain {
             }
             SwitchGates.ID_PROFILE -> when (r) {
                 SwitchGates.R_PROFILE_DISABLED -> m(
-                    "Not available on this tablet yet",
+                    "Not available on this phone yet",
                     (phone?.let { "This version of OneOS doesn't switch on the ${it.label}." } ?: "This version of OneOS doesn't switch on it."),
                     FixAction.NONE,
                 )
                 SwitchGates.R_PROFILE_UNTESTED -> m(
-                    "Not tested on this tablet yet",
+                    "Not tested on this phone yet",
                     SwitchGates.untestedAck(phone, image),
                     FixAction.ACKNOWLEDGE,
                 )
-                else -> m("This tablet isn't supported yet", "OneOS works on ${phoneList(profiles)}.", FixAction.SEND_PHONE_DETAILS)
+                else -> m("This phone isn't supported yet", "OneOS works on ${phoneList(profiles)}.", FixAction.SEND_PHONE_DETAILS)
             }
-            SwitchGates.ID_ANDROID -> if (r == SwitchGates.R_ANDROID_OLDER) {
+            // Tester build only (Experimental.a17OnA16): One UI 9.5 next to One UI 8, ticked at Switch.
+            SwitchGates.ID_ANDROID -> if (r == SwitchGates.R_ANDROID_EXPERIMENTAL) {
+                m("Experimental test build", SwitchGates.A17_ON_A16_ACK, FixAction.ACKNOWLEDGE)
+            } else if (r == SwitchGates.R_ANDROID_OLDER) {
                 // Every system of this phone is for a newer Android than its One UI: nothing to choose.
                 val want = (image?.sdk ?: phone?.choices?.mapNotNull { Images.byId(it.imageId)?.sdk }?.minOrNull())
                     ?.let { "Android ${AndroidRelease.name(it)}" } ?: "a newer Android"
-                val have = facts.phoneAndroid?.let { ". Your tablet has Android $it: " } ?: ": "
+                val have = facts.phoneAndroid?.let { ". Your phone has Android $it: " } ?: ": "
                 m("Update One UI first", "The systems for $yourPhone need $want${have}update One UI, then open OneOS again.", FixAction.NONE)
             } else {
                 val want = image?.let { AndroidRelease.name(it.sdk) }
@@ -165,14 +171,14 @@ object Plain {
                 m(
                     if (want != null) "$sys needs Android $want" else "Your Android version differs",
                     if (have != null) {
-                        "Your tablet has Android $have. Choose another system, or wait for one made for Android $have."
+                        "Your phone has Android $have. Choose another system, or wait for one made for Android $have."
                     } else {
                         "Choose another system, or wait for one made for your Android version."
                     },
                     FixAction.CHOOSE_SYSTEM,
                 )
             }
-            SwitchGates.ID_FORM -> m("Your tablet doesn't match its profile", "OneOS can't be sure it's safe here.", FixAction.SEND_PHONE_DETAILS)
+            SwitchGates.ID_FORM -> m("Your phone doesn't match its profile", "OneOS can't be sure it's safe here.", FixAction.SEND_PHONE_DETAILS)
             SwitchGates.ID_INSTALLD -> m(
                 "One UI was updated",
                 "This OneOS version doesn't know your new One UI yet. Wait for a OneOS update before switching.",
@@ -182,19 +188,19 @@ object Plain {
                 SwitchGates.R_OLD_SWITCHER_UNKNOWN -> m("Couldn't check for the old switcher", "Try again in a moment.", FixAction.TRY_AGAIN)
                 else -> m(
                     "Remove the old switcher app",
-                    "The old switcher app can't be on the tablet with OneOS. Uninstall it, then come back.",
+                    "The old switcher app can't be on the phone with OneOS. Uninstall it, then come back.",
                     FixAction.OPEN_OLD_SWITCHER_INFO,
                 )
             }
             SwitchGates.ID_STAGE -> when (r) {
                 SwitchGates.R_STAGE_UNFINISHED -> m(
-                    "One UI's settings need restoring",
-                    "Your last session ended with a force restart. This puts One UI's settings back.",
+                    "Put One UI's settings back first",
+                    "The phone restarted during your last session. Continue puts One UI's settings back, then carries on.",
                     FixAction.RESTORE,
                 )
-                SwitchGates.R_STAGE_NOT_READ -> m("Couldn't check your tablet", "Root didn't answer. Try again in a moment.", FixAction.TRY_AGAIN)
+                SwitchGates.R_STAGE_NOT_READ -> m("Couldn't check your phone", "Root didn't answer. Try again in a moment.", FixAction.TRY_AGAIN)
                 else -> m(
-                    "Restart your tablet first",
+                    "Restart your phone first",
                     "Part of the last session is still running. Restart, then open OneOS.",
                     FixAction.NONE,
                 )
@@ -206,7 +212,7 @@ object Plain {
                     val missing = missing(facts)
                     m(
                         if (missing != null) "Free up $missing to switch" else "Free up space to switch",
-                        "Switching needs about ${Units.bytes(facts.needBytes ?: SpaceRule.LAUNCH_BYTES)} free for $system's data.",
+                        "Switching needs about ${Units.bytes(facts.needBytes ?: SpaceRule.LAUNCH_BYTES)} free${if (missing != null) " ($missing more than you have)" else ""}.",
                         FixAction.FREE_UP_SPACE,
                     )
                 }
@@ -233,7 +239,7 @@ object Plain {
                 // 0.4.32: the owner turned Advanced's switch on, so this warns instead of stopping.
                 ScreenLockRule.R_SET_ALLOWED -> m(
                     "Your screen lock is on",
-                    "You chose to switch anyway. If the tablet can't take your lock afterwards, the only way back erases it.",
+                    "You chose to switch anyway. If the phone can't take your lock afterwards, the only way back erases it.",
                     FixAction.NONE,
                 )
                 else -> m(
@@ -244,33 +250,44 @@ object Plain {
             }
             SwitchGates.ID_BATTERY -> when (r) {
                 SwitchGates.R_BATTERY_HOT -> m(
-                    "Let your tablet cool down",
+                    "Let your phone cool down",
                     (facts.batteryC?.let { "It's ${it.toInt()} °C. " } ?: "") + "Switching needs under ${SwitchGates.BATTERY_MAX_C.toInt()} °C.",
                     FixAction.NONE,
                 )
                 SwitchGates.R_BATTERY_NOT_READ -> m("Couldn't read the battery", "Try again in a moment.", FixAction.TRY_AGAIN)
-                else -> m("Charge your tablet", "Plug it in, or charge to at least ${SwitchGates.BATTERY_MIN_PERCENT}%.", FixAction.NONE)
+                else -> m("Charge your phone", "Plug it in, or charge to at least ${SwitchGates.BATTERY_MIN_PERCENT}%.", FixAction.NONE)
             }
             SwitchGates.ID_CARRIER, CompatEvaluator.ID_CARRIER -> when (r) {
-                CarrierRules.R_VOLTE_ONLY -> m("No tablet calls in $system", CarrierRules.noCallsAck(system), FixAction.ACKNOWLEDGE)
-                CarrierRules.R_UNKNOWN -> m("Tablet calls may not work", CarrierRules.maybeCallsAck(system), FixAction.ACKNOWLEDGE)
+                CarrierRules.R_VOLTE_ONLY -> m("No phone calls in $system", CarrierRules.noCallsAck(system), FixAction.ACKNOWLEDGE)
+                CarrierRules.R_UNKNOWN -> m("Phone calls may not work", CarrierRules.maybeCallsAck(system), FixAction.ACKNOWLEDGE)
                 else -> m("Calls use 2G or 3G", "Calls in $system use 2G or 3G.", FixAction.NONE)
             }
             CpuRules.ID_MISSING, CpuRules.ID_APP_FEATURES -> m(
-                "May not run well on this tablet",
-                "This tablet's chip lacks some features $system uses.",
+                "May not run well on this phone",
+                "This phone's chip lacks some features $system uses.",
                 FixAction.NONE,
             )
             Profiles.ID_NOTE_OLDER_VENDOR -> m(
-                "Not tested on this tablet yet",
-                "This tablet's software is older than on the tablets where $system has run.",
+                "Not tested on this phone yet",
+                "This phone's software is older than on the phones where $system has run.",
                 FixAction.NONE,
             )
             Profiles.ID_NOTE_EXPECT_NO_START -> m(
-                "Most likely won't start on this tablet",
+                "Most likely won't start on this phone",
                 "Its software is too old. If the screen stays black, One UI comes back by itself. Then share the " +
                     "session logs from Settings › Last session.",
                 FixAction.ACKNOWLEDGE,
+            )
+            Profiles.ID_NOTE_TABLET -> m(
+                "First runs on a Galaxy Tab",
+                "ColorOS 17 for tablets is new (testing). If the screen stays black, One UI comes back by itself. " +
+                    "Then share the session logs.",
+                FixAction.NONE,
+            )
+            Profiles.ID_NOTE_FOLD4_ISSUES -> m(
+                "Known issues on this phone",
+                "Camera does not work, cover screen brightness is fixed and dim, and the phone may warm up.",
+                FixAction.NONE,
             )
             SwitchGates.ID_LOGS -> m(
                 "Last session's logs aren't read yet",
@@ -280,11 +297,11 @@ object Plain {
             CustomRomRule.ID -> when (r) {
                 CustomRomRule.R_PORT -> m(
                     "OneOS needs stock One UI",
-                    "This tablet runs One UI made for another phone. If it's stock, turn off any module that changes the model name and restart.",
+                    "This phone runs One UI made for another phone. If it's stock, turn off any module that changes the model name and restart.",
                     FixAction.NONE,
                 )
-                CustomRomRule.R_NOT_ONE_UI -> m("OneOS needs stock One UI", "This tablet runs a custom ROM without One UI.", FixAction.NONE)
-                else -> m("OneOS needs a Samsung tablet", "It runs next to stock One UI only.", FixAction.NONE)
+                CustomRomRule.R_NOT_ONE_UI -> m("OneOS needs stock One UI", "This phone runs a custom ROM without One UI.", FixAction.NONE)
+                else -> m("OneOS needs a Samsung phone", "It runs next to stock One UI only.", FixAction.NONE)
             }
             SwitchGates.ID_ZYGISK -> m(
                 "Update Zygisk Next first",
@@ -308,8 +325,8 @@ object Plain {
         return when (f.reason) {
             // Setting up: the picked file.
             SwitchGates.R_IMAGE_NONE -> m("Choose a system first", "Pick the system you want to set up.", FixAction.CHOOSE_SYSTEM)
-            ImageIdentifier.R_DAMAGED -> m("The download is damaged", "It may not have finished. Download $system again.", FixAction.DOWNLOAD_AGAIN)
-            ImageIdentifier.R_WRONG_PHONE -> m("That file is for another tablet", "Choose the file you downloaded for $yourPhone.", FixAction.CHOOSE_FILE)
+            ImageIdentifier.R_DAMAGED -> m("The download is damaged", damagedDownload(system), FixAction.DOWNLOAD_AGAIN)
+            ImageIdentifier.R_WRONG_PHONE -> m("That file is for another phone", "Choose the file you downloaded for $yourPhone.", FixAction.CHOOSE_FILE)
             ImageIdentifier.R_UNCOMPRESSED, ImageIdentifier.R_NOT_OURS, ImageIdentifier.R_SIZE_UNKNOWN ->
                 m("That isn't a OneOS system file", "Choose the file you downloaded for $system.", FixAction.CHOOSE_FILE)
             ImageIdentifier.R_RETIRED -> m("OneOS no longer sets up that system", "Choose the file you downloaded for $system.", FixAction.CHOOSE_FILE)
@@ -317,16 +334,16 @@ object Plain {
             // An older build of the system, or none (0.4.38's full Find X9 Ultra image): setup simply
             // replaces it, which "can't be used" made sound like a fault (a Flip5 tester asked).
             ImageIdentifier.R_NO_RAW, ImageIdentifier.R_RAW_NOT_OURS ->
-                m("The copy on this tablet gets replaced", "Pick the file you downloaded for $system, then set it up.", FixAction.CHOOSE_FILE)
+                m("The copy on this phone gets replaced", "Pick the file you downloaded for $system, then set it up.", FixAction.CHOOSE_FILE)
             ImageIdentifier.R_RAW_WRONG_PHONE, ImageIdentifier.R_RAW_DAMAGED ->
-                m("The system on this tablet can't be used", "Choose the file you downloaded for $system.", FixAction.CHOOSE_FILE)
-            SwitchGates.R_IMAGE_NOT_IN_BUILD -> m("No system for this tablet in this build", "Update OneOS.", FixAction.NONE)
+                m("The system on this phone can't be used", "Choose the file you downloaded for $system.", FixAction.CHOOSE_FILE)
+            SwitchGates.R_IMAGE_NOT_IN_BUILD -> m("No system for this phone in this version", "Update OneOS.", FixAction.NONE)
             // The series download: the finding names the right one.
             SwitchGates.R_IMAGE_OTHER_SERIES -> m(f.title, f.detail, FixAction.NONE)
             // Switching: what is set up.
             SwitchGates.R_IMAGE_NOTHING -> m("Set up a system first", "Choose one and set it up. It takes about 15 minutes.", FixAction.CHOOSE_SYSTEM)
-            SwitchGates.R_IMAGE_NOT_READ -> m("Couldn't check your tablet", "Root didn't answer. Try again in a moment.", FixAction.TRY_AGAIN)
-            SwitchGates.R_IMAGE_OTHER_PHONE -> m("Set up $system again", "What's installed was made for another tablet or system.", FixAction.SET_UP_AGAIN)
+            SwitchGates.R_IMAGE_NOT_READ -> m("Couldn't check your phone", "Root didn't answer. Try again in a moment.", FixAction.TRY_AGAIN)
+            SwitchGates.R_IMAGE_OTHER_PHONE -> m("Set up $system again", "What's installed was made for another phone or system.", FixAction.SET_UP_AGAIN)
             SwitchGates.R_IMAGE_OTHER_VERSION, SwitchGates.R_IMAGE_OTHER_SET -> m(
                 "Finish updating $system",
                 if (facts.installedReusable) {
@@ -367,10 +384,10 @@ object Plain {
         FixAction.NONE, FixAction.ACKNOWLEDGE -> null
         FixAction.TRY_AGAIN -> "Try again"
         FixAction.OPEN_ROOT_APP -> "Open root app"
-        FixAction.SEND_PHONE_DETAILS -> "Send tablet details"
+        FixAction.SEND_PHONE_DETAILS -> "Send phone details"
         FixAction.CHOOSE_SYSTEM -> "Choose a system"
         FixAction.OPEN_OLD_SWITCHER_INFO -> "Open app info"
-        FixAction.RESTORE -> "Restore now"
+        FixAction.RESTORE -> "Continue"
         FixAction.DOWNLOAD_AGAIN -> "Download again"
         FixAction.CHOOSE_FILE -> "Choose another file"
         FixAction.SET_UP_AGAIN -> "Set up again"
@@ -383,6 +400,7 @@ object Plain {
         FixAction.SWITCH -> "Switch"
         FixAction.SHOW_PROGRESS -> "Show progress"
         FixAction.APP_UPDATE -> "Update"
+        FixAction.TURN_OFF_TOOL_APP -> "Turn it off"
     }
 
     /** Appended to a refusal at switch time: nothing was done. */
@@ -404,7 +422,7 @@ object Plain {
             )
             "volume up key" in p || "volume down key" in p -> PlainMessage(
                 "OneOS can't read the volume keys",
-                "You need them to come back. Restart your tablet and try again.",
+                "You need them to come back. Restart your phone and try again.",
                 FixAction.NONE, null,
             )
             "free on /data" in p -> gate(SwitchGates.ID_SPACE, SwitchGates.R_SPACE_SWITCH)
@@ -416,20 +434,45 @@ object Plain {
             // The started switch's own check (oneos_switch.sh; root passes its refusals on since build 125).
             // Its "mounted under the stage (...): a session is running or never returned" wants a restart,
             // not Restore; no property is ever freed before the phone restarts; and its thermal refusal
-            // says "restart the tablet" too, but only after the module is off.
+            // says "restart the phone" too, but only after the module is off.
+            // The S24 kernel-tool guard (oneos_switch.sh, 0.5.04): it names the app; users only saw "Couldn't
+            // switch" (0.5.08 report 0b3ca180, the app still running its tool).
+            "libtimer" in p -> {
+                val app = Regex("""the app ([A-Za-z0-9_.]{3,40}) """).find(problem)?.groupValues?.get(1) ?: "an app"
+                // 0.5.28: the switch stops the tool itself; it refuses only when the tool survived that.
+                if ("did not stop" in p) PlainMessage(
+                    "Restart the phone first",
+                    "An app's kernel tool that crashes S24 phones did not stop when OneOS stopped it. Restart the phone, then switch again.",
+                    FixAction.NONE, null,
+                ) else if (app == "an app") PlainMessage(
+                    "Turn off an app first",
+                    "An app runs a kernel tool that crashes S24 phones during a switch. Uninstall it in Settings, Apps, then switch again.",
+                    FixAction.NONE, null,
+                ) else PlainMessage(
+                    "Turn off an app first",
+                    "$app runs a kernel tool that crashes S24 phones in a switch. Turn it off (the phone may restart once), then switch.",
+                    FixAction.TURN_OFF_TOOL_APP, defaultLabel(FixAction.TURN_OFF_TOOL_APP),
+                )
+            }
             "mounted under the stage" in p -> gate(SwitchGates.ID_STAGE, SwitchGates.R_STAGE_RUNNING)
             "never returned" in p -> gate(SwitchGates.ID_STAGE, SwitchGates.R_STAGE_UNFINISHED)
+            // 0.5.17: right after a restart and still too little room (S25 OriginOS 5e098b17): a restart cannot help.
+            "too little property space" in p -> PlainMessage(
+                "Not enough room for this system",
+                "Even after a restart, this phone's One UI leaves too little room for this system's settings. Choose another system and send a report.",
+                FixAction.CHOOSE_SYSTEM, defaultLabel(FixAction.CHOOSE_SYSTEM),
+            )
             "property space" in p -> PlainMessage(
-                "Restart your tablet first",
-                "One UI ran out of room for settings after several switches. Restart your tablet, then switch again.",
+                "Restart your phone first",
+                "One UI ran out of room for settings after several switches. Restart your phone, then switch again.",
                 FixAction.NONE, null,
             )
             "thermal" in p -> PlainMessage(
                 "Turn off the thermal module first",
-                "A root module that turns off thermal control is on. Turn it off in your root app, restart your tablet, then switch again.",
+                "A root module that turns off thermal control is on. Turn it off in your root app, restart your phone, then switch again.",
                 FixAction.NONE, null,
             )
-            "restart the tablet" in p || "still running" in p -> gate(SwitchGates.ID_STAGE, SwitchGates.R_STAGE_RUNNING)
+            "restart the phone" in p || "still running" in p -> gate(SwitchGates.ID_STAGE, SwitchGates.R_STAGE_RUNNING)
             "no oneos marker" in p || "prepare first" in p -> gate(SwitchGates.ID_IMAGE, SwitchGates.R_IMAGE_NOTHING)
             "prepare again" in p -> gate(SwitchGates.ID_IMAGE, SwitchGates.R_IMAGE_OTHER_VERSION)
             else -> PlainMessage("Couldn't switch", "Something didn't check out. Send a report so the OneOS team can look.", FixAction.SEND_REPORT, defaultLabel(FixAction.SEND_REPORT))
@@ -441,6 +484,13 @@ object Plain {
      * download, the app's own files, One UI changing underneath, a file that
      * could not be read, or anything else. [stopped]: the user tapped Stop.
      */
+    /**
+     * 0.5.45 (owner: testers did not see that the file itself is broken and kept asking the group): what to do with a
+     * damaged download, in words. The browser download stopped early or broke (Chrome on a slow connection, often).
+     */
+    fun damagedDownload(system: String): String =
+        "The file is incomplete. Delete it, download $system again (Chrome failing? Use ADM from the Play Store), then choose it."
+
     fun setupFailed(message: String, stopped: Boolean, image: ImageRef?): PlainMessage {
         val system = image?.name ?: Images.OTHER_SYSTEM
         val sys = Sentence.start(system)
@@ -451,11 +501,11 @@ object Plain {
                 "This copy of OneOS is damaged", "Reinstall OneOS, then set up $system again.", FixAction.NONE, null,
             )
             "services.jar is not the jar" in p -> PlainMessage(
-                "One UI changed during setup", "Restart your tablet and try again.", FixAction.NONE, null,
+                "One UI changed during setup", "Restart your phone and try again.", FixAction.NONE, null,
             )
             "sha-256 differs" in p || "the .gz has" in p || "unpacked to" in p || "unpacks to more" in p ||
                 "not an ext4 image" in p || "corrupt" in p || "crc" in p || "unexpected end" in p ->
-                PlainMessage("The download is damaged", "It may not have finished. Download $system again.", FixAction.DOWNLOAD_AGAIN, defaultLabel(FixAction.DOWNLOAD_AGAIN))
+                PlainMessage("The download is damaged", damagedDownload(system), FixAction.DOWNLOAD_AGAIN, defaultLabel(FixAction.DOWNLOAD_AGAIN))
             "ioexception" in p || "could not read" in p || "cannot open the picked file" in p -> PlainMessage(
                 "Couldn't read the download", "Choose the file again.", FixAction.CHOOSE_FILE, defaultLabel(FixAction.CHOOSE_FILE),
             )

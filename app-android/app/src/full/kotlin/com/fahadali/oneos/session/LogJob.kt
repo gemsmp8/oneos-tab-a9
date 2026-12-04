@@ -104,7 +104,8 @@ object LogJob : BackgroundJob<LogJob.State>(State(), "oneos-logs") {
         }
     }
 
-    fun recover(ctx: Context) {
+    /** [onDone]: on the main thread once the restore ran, true when root said OK (0.5.59: the screen that asked carries on). */
+    fun recover(ctx: Context, onDone: ((Boolean) -> Unit)? = null) {
         if (state.busy) return
         val app = ctx.applicationContext
         update(state.copy(phase = Phase.RUNNING, detail = "Restoring One UI's settings…", recovering = true, restoreFailed = false))
@@ -132,6 +133,10 @@ object LogJob : BackgroundJob<LogJob.State>(State(), "oneos-logs") {
                     },
                 ),
             )
+            if (onDone != null) {
+                val ok = reply?.ok == true
+                android.os.Handler(android.os.Looper.getMainLooper()).post { onDone(ok) }
+            }
         }
     }
 
@@ -213,7 +218,7 @@ object LogJob : BackgroundJob<LogJob.State>(State(), "oneos-logs") {
         fun text(prefix: String, suffix: String): String? = folder.walkTopDown()
             .firstOrNull { it.isFile && it.relativeTo(folder).invariantSeparatorsPath.let { p -> p.startsWith(prefix) && p.endsWith(suffix) } }
             ?.readText()
-        val bootReason = text("boot/", "reason.txt")?.lineSequence()?.firstOrNull { it.startsWith("sys.boot.reason=") }?.removePrefix("sys.boot.reason=")
+        val bootReason = ReturnOutcomes.currentBootReason(text("boot/", "reason.txt"), text("stage/", "current.json"))
         val outcome = ReturnOutcomes.parse(
             text("stage/", "_auto_return.log"),
             text("stage/", "_takeover_app.log"),

@@ -58,11 +58,11 @@ class CarrierTest {
         assertEquals(CarrierRules.R_VOLTE_ONLY, f.reason)
         // The tick names the system; without one, "the other system" (never a fixed system name).
         assertEquals(
-            "I understand tablet calls, including emergency calls, won't work in the other system",
+            "I understand phone calls, including emergency calls, won't work in the other system",
             CarrierRules.ackText(s26),
         )
         assertEquals(
-            "I understand tablet calls, including emergency calls, won't work in Pixel 11 Fold",
+            "I understand phone calls, including emergency calls, won't work in Pixel 11 Fold",
             CarrierRules.ackText(s26, "Pixel 11 Fold"),
         )
         assertFalse(CarrierRules.finding(s26, "Pixel 11 Fold").detail.contains("ColorOS"))

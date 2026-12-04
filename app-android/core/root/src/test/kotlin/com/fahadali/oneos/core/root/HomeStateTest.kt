@@ -146,7 +146,7 @@ class HomeStateTest {
 
         val restore = decide(report(unfinished))
         assertEquals(FixAction.RESTORE, restore.primary)
-        assertEquals("Restore now", restore.primaryLabel)
+        assertEquals("Continue", restore.primaryLabel)
 
         val update = decide(report(oldVersion))
         assertEquals(FixAction.UPDATE, update.primary)
@@ -238,7 +238,7 @@ class HomeStateTest {
         val ready = decide(report()).snapshot(tiles, 1_792_000_000_000)!!
         val fix = decide(report(lock)).snapshot(tiles, 1_792_000_000_000)!!
 
-        // Cold start, the first check runs: the kept Home instead of "Checking your tablet…", button off.
+        // Cold start, the first check runs: the kept Home instead of "Checking your phone…", button off.
         val s = decide(null, checking = true, cached = ready)
         assertEquals(Kind.READY, s.kind)
         assertEquals(ready, s.cached)

@@ -192,7 +192,7 @@ data class HomeState(
             val stageGate = r?.find(SwitchGates.ID_STAGE)?.finding
             if (stageGate?.reason == SwitchGates.R_STAGE_UNFINISHED) return state(Kind.RESTORE, stageGate)
             if (i.status?.unfinishedSession == true) {
-                val f = Finding(SwitchGates.ID_STAGE, Level.BLOCK, "The last session did not end", "", SwitchGates.R_STAGE_UNFINISHED)
+                val f = Finding(SwitchGates.ID_STAGE, Level.BLOCK, "The phone restarted during the last session", "", SwitchGates.R_STAGE_UNFINISHED)
                 return state(Kind.RESTORE, f)
             }
             // 2. A job.
@@ -205,7 +205,7 @@ data class HomeState(
                 val fail = i.checkFailure
                 val kept = i.cached?.takeIf { fail == null && it.kind in KEPT }
                 return when {
-                    // A cold start: the last known Home, read-only, instead of "Checking your tablet…".
+                    // A cold start: the last known Home, read-only, instead of "Checking your phone…".
                     kept != null -> fromCache(kept, i)
                     fail == null -> state(Kind.CHECKING, primary = FixAction.CHOOSE_SYSTEM, label = Plain.defaultLabel(FixAction.CHOOSE_SYSTEM))
                         .copy(primaryEnabled = false)

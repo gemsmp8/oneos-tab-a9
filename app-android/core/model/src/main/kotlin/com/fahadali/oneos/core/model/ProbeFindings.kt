@@ -61,7 +61,7 @@ object ProbeFindings {
                     "blocked until the OneOS team has derived it.",
             )
             !ins.ok -> out += Finding(
-                "installd-unknown", Level.WARN, "installd interface not derived on the tablet",
+                "installd-unknown", Level.WARN, "installd interface not derived on the phone",
                 "${ins.error}. The raw files are in the findings; switching stays blocked until the " +
                     "OneOS team has derived the table from them.",
             )

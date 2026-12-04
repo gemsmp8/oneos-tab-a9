@@ -13,7 +13,7 @@ encryption, or a credential the keystore knows. A restart of the phone goes back
 which has no lock, and root there reaches the guest's data and can remove the record (that is
 also the way out of a forgotten lock: delete oneos_guest_lock* in the guest's data/system).
 
-Six changes, all or none:
+Seven changes, all or none:
 
 1. LockSettingsService.setLockCredentialInternal: in front of the gatekeeper guard, the added
    method oneosGuestLockSet asks OneOSGuestLock.change() for user 0. Done -> true (the public
@@ -22,11 +22,12 @@ Six changes, all or none:
 2. LockSettingsService.doVerifyCredential: at the entry, the added method oneosGuestLockVerify
    asks OneOSGuestLock.verify() for user 0. No guest lock -> the method goes its own way. A
    match -> the progress callback (AOSP's lock screen opens on it, not on the result), strong
-   auth reported, listeners told, VerifyCredentialResponse.OK: never a gatekeeper handle or
-   token, whatever the flags, and nothing of the framework's own unlock (keystore, CE storage,
-   recoverable keystore). A wrong guess -> credIncorrect(wait), a guess during a wait ->
-   fromTimeout(left), as the framework's own software rate limiter answers; with a wait, strong
-   auth "after lockout" is required as there.
+   auth reported, listeners told, and VerifyCredentialResponse holding OneOSGuestLock.HANDLE, the
+   guest lock's gatekeeper-password handle (never a password or token of the phone's gatekeeper,
+   whatever the flags), so Settings can ask for a token to enroll a face; nothing of the
+   framework's own unlock (keystore, CE storage, recoverable keystore) is touched. A wrong guess ->
+   credIncorrect(wait), a guess during a wait -> fromTimeout(left), as the framework's own
+   software rate limiter answers; with a wait, strong auth "after lockout" is required as there.
 3. LockSettingsService.getCredentialType (the public binder method only): the guest lock's type
    when one is set. The lock screen, Settings, WindowManager and TrustManager read it through
    LockPatternUtils; getCredentialTypeInternal and with it the service's own state (synthetic
@@ -45,6 +46,11 @@ Six changes, all or none:
    token, which the guest lock cannot give (ColorOS SystemUI throws on the missing token). So
    such prompts answer what they answer today, without a lock: no credential enrolled. A
    constant on the register, because classes.dex has no room for a new method reference.
+7. LockSettingsService.verifyGatekeeperPasswordHandle: the handle of change 2 is answered with
+   the token OneOSGuestLock.hat() makes (null for any other handle, or no lock: the framework
+   answers that call itself). Settings asks for exactly that token after the credential prompt
+   (BiometricUtils.requestGatekeeperHat) and hands it to the biometric enrollment; the phone's
+   gatekeeper is not asked, and the guest's face HAL ignores it.
 
 Apps therefore see a secure, lockable device (KeyguardManager), but nothing that needs the
 keystore's idea of the user's credential: keys bound to user authentication cannot be made, as
@@ -74,9 +80,57 @@ HELPER_NAME = "OneOSGuestLock.smali"
 
 LSS = "Lcom/android/server/locksettings/LockSettingsService;"
 AUTH = "Lcom/android/server/locksettings/LockSettingsStrongAuth;"
+# What a guest-lock match reports to LockSettingsStrongAuth: AOSP's reportSuccessfulStrongAuthUnlock, which
+# posts the strong-auth timeout to its handler. One UI 9.5's R8 build has no such method (its callers send the
+# message themselves); there the handler's own handleScheduleStrongAuthTimeout(I)V is called directly
+# (0.5.42, One UI 9.5 on the Galaxy A17: the guest could not set a screen lock at all).
+AUTH_UNLOCK = "reportSuccessfulStrongAuthUnlock"
+# The listeners call: AOSP's notifyLockSettingsStateListeners(ZI)V. One UI 9.5's R8 build inlined it; there the
+# patch adds its own copy of the loop (oneosNotifyLockSettingsStateListeners, the same two listener calls).
+LISTENERS = "notifyLockSettingsStateListeners"
+LISTENERS_COPY = """
+# OneOS: AOSP's notifyLockSettingsStateListeners, which this build inlined (patches/guest_local_lock.py).
+.method private oneosNotifyLockSettingsStateListeners(ZI)V
+    .locals 2
+
+    iget-object v0, p0, Lcom/android/server/locksettings/LockSettingsService;->mLockSettingsStateListeners:Ljava/util/concurrent/CopyOnWriteArrayList;
+
+    invoke-virtual {v0}, Ljava/util/concurrent/CopyOnWriteArrayList;->iterator()Ljava/util/Iterator;
+
+    move-result-object v0
+
+    :oneos_nl_loop
+    invoke-interface {v0}, Ljava/util/Iterator;->hasNext()Z
+
+    move-result v1
+
+    if-eqz v1, :oneos_nl_done
+
+    invoke-interface {v0}, Ljava/util/Iterator;->next()Ljava/lang/Object;
+
+    move-result-object v1
+
+    check-cast v1, Lcom/android/server/locksettings/LockSettingsStateListener;
+
+    if-eqz p1, :oneos_nl_failed
+
+    invoke-interface {v1, p2}, Lcom/android/server/locksettings/LockSettingsStateListener;->onAuthenticationSucceeded(I)V
+
+    goto :oneos_nl_loop
+
+    :oneos_nl_failed
+    invoke-interface {v1, p2}, Lcom/android/server/locksettings/LockSettingsStateListener;->onAuthenticationFailed(I)V
+
+    goto :oneos_nl_loop
+
+    :oneos_nl_done
+    return-void
+.end method
+"""
 HELPER = "Lcom/android/server/locksettings/OneOSGuestLock;"
 CRED = "Lcom/android/internal/widget/LockscreenCredential;"
 VCR = "Lcom/android/internal/widget/VerifyCredentialResponse;"
+BUILDER = "Lcom/android/internal/widget/VerifyCredentialResponse$Builder;"
 CALLBACK = "Lcom/android/internal/widget/ICheckCredentialProgressCallback;"
 DURATION = "Ljava/time/Duration;"
 SLOG = "Landroid/util/Slog;"
@@ -219,6 +273,33 @@ def type_hook(result, spare):
 
     goto :oneos_gl_type_done""".split("\n")
     return front, back
+
+
+GK_HOOK = f"""\
+    # OneOS: the handle a matched guest credential hands out has no gatekeeper password of the
+    # phone behind it; answer it with the token the enrollment only carries along, and leave
+    # every other handle to the framework (patches/guest_local_lock.py).
+    invoke-static {{p1, p2, p5}}, {HELPER}->hat(JI)[B
+
+    move-result-object v0
+
+    if-eqz v0, :oneos_gl_gk_native
+
+    new-instance v1, {BUILDER}
+
+    invoke-direct {{v1}}, {BUILDER}-><init>()V
+
+    invoke-virtual {{v1, v0}}, {BUILDER}->setGatekeeperHAT([B){BUILDER}
+
+    move-result-object v1
+
+    invoke-virtual {{v1}}, {BUILDER}->build(){VCR}
+
+    move-result-object v1
+
+    return-object v1
+
+    :oneos_gl_gk_native""".split("\n")
 
 
 FRP_HOOK = """\
@@ -404,13 +485,27 @@ def added_methods(invalidate, listeners, strong):
     :oneos_gl_matched
     iget-object v0, p0, {LSS}->mStrongAuth:{AUTH}
 
-    {strong} {{v0, p2}}, {AUTH}->reportSuccessfulStrongAuthUnlock(I)V
+    {strong} {{v0, p2}}, {AUTH}->{AUTH_UNLOCK}(I)V
 
     const/4 v0, 0x1
 
-    {listeners} {{p0, v0, p2}}, {LSS}->notifyLockSettingsStateListeners(ZI)V
+    {listeners} {{p0, v0, p2}}, {LSS}->{LISTENERS}(ZI)V
 
-    sget-object v7, {VCR}->OK:{VCR}
+    # The guest lock's gatekeeper-password handle: Settings turns it into an enrollment token
+    # (change 7). No handle or token of the phone's gatekeeper exists behind it.
+    new-instance v7, {BUILDER}
+
+    invoke-direct {{v7}}, {BUILDER}-><init>()V
+
+    const-wide v0, 0x4f4e454f53L
+
+    invoke-virtual {{v7, v0, v1}}, {BUILDER}->setGatekeeperPasswordHandle(J){BUILDER}
+
+    move-result-object v7
+
+    invoke-virtual {{v7}}, {BUILDER}->build(){VCR}
+
+    move-result-object v7
 
     return-object v7
 
@@ -463,7 +558,7 @@ def added_methods(invalidate, listeners, strong):
     :oneos_gl_listeners
     const/4 v4, 0x0
 
-    {listeners} {{p0, v4, p2}}, {LSS}->notifyLockSettingsStateListeners(ZI)V
+    {listeners} {{p0, v4, p2}}, {LSS}->{LISTENERS}(ZI)V
 
     return-object v7
 
@@ -499,15 +594,34 @@ def patch_lss(lines, rel, pkg_text):
     s_i, s_end, s_locals = method(lines, "setLockCredentialInternal", f"({CRED}{CRED}IZ)Z", rel)
     v_i, v_end, v_locals = method(lines, "doVerifyCredential", f"({CRED}I{CALLBACK}I){VCR}", rel)
     t_i, t_end, t_locals = method(lines, "getCredentialType", "(I)I", rel)
+    g_i, _, g_locals = method(lines, "verifyGatekeeperPasswordHandle", f"(JJI){VCR}", rel)
     f_i, f_end, _ = method(lines, "enforceFrpNotActive", "()V", rel)
     inv_i, _, _ = method(lines, "invalidateCredentialTypeCaches", "(I)V", rel)
-    lis_i, _, _ = method(lines, "notifyLockSettingsStateListeners", "(ZI)V", rel)
+    global LISTENERS
+    try:
+        lis_i, _, _ = method(lines, "notifyLockSettingsStateListeners", "(ZI)V", rel)
+        LISTENERS, lis_kind = "notifyLockSettingsStateListeners", None
+    except Skip:
+        if not any("mLockSettingsStateListeners:Ljava/util/concurrent/CopyOnWriteArrayList;" in l for l in lines) or \
+           not any("LockSettingsStateListener;->onAuthenticationSucceeded(I)V" in l for l in lines):
+            raise
+        lis_i, LISTENERS, lis_kind = None, "oneosNotifyLockSettingsStateListeners", "invoke-direct"
     req_i, _, _ = method(lines, "requireStrongAuth", "(II)V", rel)
     if " private " in lines[req_i]:
         raise Skip(f"{rel}: requireStrongAuth is private")
-    if s_locals < 1 or v_locals < 1:
-        raise Skip(f"{rel}: no free register at the entry of the set or verify method")
-    tail = added_methods(invoke_kind(lines, inv_i), invoke_kind(lines, lis_i), "invoke-virtual")
+    # Some AOSP-derived builds (Infinity-X 4.1) make the public
+    # doVerifyCredential wrapper a pass-through with .locals 0.  The hooks use
+    # v0 at the entry, and all parameters are addressed as pN, so reserving one
+    # local register is safe and does not renumber any instruction we keep.
+    if s_locals < 1:
+        lines[s_i + 1] = "    .locals 1"
+        s_locals = 1
+    if v_locals < 1:
+        lines[v_i + 1] = "    .locals 1"
+        v_locals = 1
+    tail = added_methods(invoke_kind(lines, inv_i), lis_kind or invoke_kind(lines, lis_i), "invoke-virtual")
+    if lis_kind:
+        tail = tail + LISTENERS_COPY.split("\n")
 
     # 1. The set hook goes in front of the gatekeeper guard (v0 is free at the entry).
     s_at = entry(lines, s_i)
@@ -523,9 +637,14 @@ def patch_lss(lines, rel, pkg_text):
     t_code = code(lines, t_i, t_end)
     call = re.compile(r"invoke-(?:direct|virtual) \{p0, p1\}, " + re.escape(LSS)
                       + r"->getCredentialTypeInternal\(I\)I")
-    if len(t_code) not in (3, 4) or not call.fullmatch(t_code[-3][1]):
+    # One UI 9.5: Samsung's permission check takes four instructions (iget, two const-strings, invoke).
+    if len(t_code) not in (3, 4, 7) or not call.fullmatch(t_code[-3][1]):
         raise Skip(f"{rel}: getCredentialType has another shape")
-    m = re.fullmatch(r"move-result (v\d+)", t_code[-2][1])
+    # Infinity-X's tiny binder wrapper has .locals 0 and reuses p0 for the
+    # integer result; LineageOS 24 keeps the answer in p0 too (0.5.10). The
+    # hook uses only p1 and the result register after the call, so a dead p
+    # register is as good as a vN there — accept any of them.
+    m = re.fullmatch(r"move-result ([vp]\d+)", t_code[-2][1])
     if not m or t_code[-1][1] != "return " + m.group(1) or t_locals > 8:
         raise Skip(f"{rel}: getCredentialType has another shape")
     if any(".catch" in l or l.strip().startswith(":") for l in lines[t_i:t_end]):
@@ -535,6 +654,9 @@ def patch_lss(lines, rel, pkg_text):
     # 4. The FRP check.
     f_at = entry(lines, f_i)
 
+    # 5. The handle of change 2, answered with a token at the entry.
+    g_at = entry(lines, g_i)
+
     edits = [
         (s_at, s_at, set_hook()),
         (v_at, v_at, verify_hook()),
@@ -542,6 +664,8 @@ def patch_lss(lines, rel, pkg_text):
         (t_code[-2][0] + 1, t_code[-2][0] + 1, front),
         (t_code[-1][0] + 1, t_code[-1][0] + 1, back),
         (f_at, f_at, FRP_HOOK),
+        (g_i + 1, g_i + 2, [f"    .locals {max(g_locals, 2)}"]),
+        (g_at, g_at, GK_HOOK),
     ]
     for first, last, new in sorted(edits, reverse=True):
         lines[first:last] = new
@@ -555,7 +679,10 @@ def patch_tms(lines, rel):
     i, end, n_locals = method(lines, "notifyKeystoreOfDeviceLockState", "(IZ)V", rel)
     if n_locals < 2:
         raise Skip(f"{rel}: notifyKeystoreOfDeviceLockState has fewer than two registers")
-    if not any("Landroid/security/KeyStoreAuthorization;->onDeviceLocked(" in l for l in lines[i:end]):
+    # One UI 9.5's R8 build calls the keystore's binder proxy itself (IKeystoreAuthorization$Stub$Proxy).
+    if not any(("Landroid/security/KeyStoreAuthorization;->onDeviceLocked(" in l
+                or "Landroid/security/authorization/IKeystoreAuthorization" in l and "->onDeviceLocked(" in l)
+               for l in lines[i:end]):
         raise Skip(f"{rel}: notifyKeystoreOfDeviceLockState does not report to the keystore")
     at = entry(lines, i)
     lines[at:at] = KEYSTORE_HOOK
@@ -610,10 +737,14 @@ def main(root, helper):
         if any(have):
             fail("parts of the guest screen lock are already in this tree")
 
-        auth_head = re.search(r"^\.method (?:[a-z-]+ )*reportSuccessfulStrongAuthUnlock\(I\)V$",
-                              text[AUTH_REL], re.M)
-        if not auth_head or " private " in auth_head.group(0) or " static " in auth_head.group(0):
-            raise Skip("LockSettingsStrongAuth.reportSuccessfulStrongAuthUnlock(I)V is not callable")
+        global AUTH_UNLOCK
+        for name in ("reportSuccessfulStrongAuthUnlock", "handleScheduleStrongAuthTimeout"):
+            auth_head = re.search(r"^\.method (?:[a-z-]+ )*" + name + r"\(I\)V$", text[AUTH_REL], re.M)
+            if auth_head and " private " not in auth_head.group(0) and " static " not in auth_head.group(0):
+                AUTH_UNLOCK = name
+                break
+        else:
+            raise Skip("LockSettingsStrongAuth has neither reportSuccessfulStrongAuthUnlock(I)V nor handleScheduleStrongAuthTimeout(I)V to call")
         pkg_dir = os.path.dirname(paths[LSS_REL])
         pkg_text = "".join(read(os.path.join(pkg_dir, f)) for f in sorted(os.listdir(pkg_dir))
                            if f.endswith(".smali"))

@@ -41,11 +41,11 @@ object CarrierRules {
 
     /** The owner's text for a VoLTE-only carrier; the Switch dialog shows it as the box to tick. */
     fun noCallsAck(system: String = Images.OTHER_SYSTEM): String =
-        "I understand tablet calls, including emergency calls, won't work in $system"
+        "I understand phone calls, including emergency calls, won't work in $system"
 
     /** The same tick when the carrier could not be read. */
     fun maybeCallsAck(system: String = Images.OTHER_SYSTEM): String =
-        "I understand tablet calls, including emergency calls, may not work in $system"
+        "I understand phone calls, including emergency calls, may not work in $system"
 
     fun from(props: Map<String, String>): CarrierInfo = CarrierInfo(
         salesCode = props["ro.csc.sales_code"].orEmpty().trim(),
@@ -72,7 +72,7 @@ object CarrierRules {
         val sys = Sentence.start(system)
         return when (if (c == null) null else voLteOnly(c)) {
             true -> Finding(
-                ID, Level.WARN, "No tablet calls on this carrier",
+                ID, Level.WARN, "No phone calls on this carrier",
                 "US carriers (here ${code(c!!)}) carry calls over VoLTE only, and $system cannot use One UI's " +
                     "VoLTE: no call connects in $system, emergency calls included. Volume Up+Down returns to One UI.",
                 R_VOLTE_ONLY,

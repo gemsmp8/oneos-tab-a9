@@ -28,6 +28,8 @@ data class GateReport(
     /** The set that goes with [image] on this phone ([ImageChoice]). */
     val set: PackageSet?,
     val gates: List<Gate>,
+    /** Free bytes a switch needs for this stage ([SpaceRule.launch]). */
+    val launchBytes: Long = SpaceRule.LAUNCH_BYTES,
 ) {
     val blocked: Boolean get() = gates.any { it.level == Level.BLOCK }
 
@@ -124,6 +126,8 @@ data class StageState(
      * Restore). Distinguishes "reboot" advice from "restore" advice.
      */
     val unfinishedSession: Boolean = false,
+    /** The stage already holds the guest's data (a system that was set up and used): a switch writes only logs. */
+    val dataStaged: Boolean = false,
 )
 
 /**
@@ -146,7 +150,7 @@ data class GateInput(
     val carrier: CarrierInfo? = facts.carrier,
     /** PREPARE: the picked .gz. */
     val imageFile: ImageFileCheck? = null,
-    /** PREPARE with "Use the image already on this tablet": the stage's system.raw (then [imageFile] is not used). */
+    /** PREPARE with "Use the image already on this phone": the stage's system.raw (then [imageFile] is not used). */
     val onPhone: StagedRaw? = null,
     /** switcher/patches/host_installd.txt as the app ships it; null = compare with the pinned hash only. */
     val expectedInstalld: String? = null,
@@ -172,6 +176,11 @@ data class GateInput(
      * the tests keep working. An unreadable lock state blocks whatever this says.
      */
     val allowScreenLock: Boolean = false,
+    /**
+     * The experimental tester build ([Experimental.a17OnA16]): One UI 9.5 may run on a One UI 8 phone (SDK 36), with a
+     * WARN and a tick at the Android version gate, and the installd gate takes One UI 8's tables for it.
+     */
+    val a17OnA16: Boolean = Experimental.a17OnA16,
 )
 
 /**
@@ -233,6 +242,12 @@ object SwitchGates {
 
     /** One UI is older than every system the phone is offered (One UI 8.5 where all are Android 17): update One UI. */
     const val R_ANDROID_OLDER = "older"
+
+    /** Tester build only ([Experimental.a17OnA16]): One UI 9.5 on a One UI 8 phone, a WARN with a tick. */
+    const val R_ANDROID_EXPERIMENTAL = "experimental-a17-on-a16"
+
+    /** The tick of [R_ANDROID_EXPERIMENTAL] at Switch. */
+    const val A17_ON_A16_ACK = "I understand this is an experimental test: One UI 9.5 on One UI 8, with the camera off"
     const val R_FORM_MISMATCH = "mismatch"
     const val R_IMAGE_NOT_IN_BUILD = "not-in-build"
     const val R_IMAGE_OTHER_SERIES = "other-series"
@@ -270,9 +285,9 @@ object SwitchGates {
      */
     fun untestedAck(p: PhoneProfile?, image: ImageRef? = null, images: List<ImageRef> = Images.ALL): String =
         if (image == null) {
-            "I understand no session has run on this tablet yet"
+            "I understand no session has run on this phone yet"
         } else {
-            "I understand this tablet hasn't run ${Images.systemName(image, p, images)} before"
+            "I understand this phone hasn't run ${Images.systemName(image, p, images)} before"
         }
 
     /**
@@ -315,7 +330,8 @@ object SwitchGates {
         f.customRom?.let { out += Gate(it) }
         out += Gate(root(f))
         out += profileGate(f, resolution, profiles, switching, choice, image, images)
-        out += Gate(android(f, image, profile, images))
+        val android = android(f, image, profile, images, input.a17OnA16, choice?.packageSetId)
+        out += Gate(android, if (switching && android.reason == R_ANDROID_EXPERIMENTAL) A17_ON_A16_ACK else null)
         if (profile != null) {
             out += Gate(form(f, profile))
             out += Gate(
@@ -324,7 +340,7 @@ object SwitchGates {
                         val i = Images.byId(c.imageId, images)
                         val s = PackageSets.byId(c.packageSetId, sets)
                         i == null || s == null || s.imageId != i.id
-                    } -> block(ID_IMAGE, "No image for this tablet", "Profile ${profile.id} names an image or file set this build does not have.", R_IMAGE_NOT_IN_BUILD)
+                    } -> block(ID_IMAGE, "No image for this phone", "Profile ${profile.id} names an image or file set this build does not have.", R_IMAGE_NOT_IN_BUILD)
                     // The phone's own series (0.4.27: the Infinity-X set is in every series, so
                     // carrying one of the phone's sets no longer tells); a profile in no series
                     // is another series' when this APK carries none of its sets.
@@ -337,7 +353,7 @@ object SwitchGates {
                 },
             )
         }
-        out += Gate(installd(input, image))
+        out += Gate(installd(input, image, choice?.packageSetId))
         out += Gate(oldSwitcher(input.oldSwitcherInstalled))
         out += Gate(stageIdle(input.stage))
         space(phase, input, image, set)?.let { out += Gate(it) }
@@ -379,7 +395,7 @@ object SwitchGates {
                 ),
             )
         }
-        return GateReport(phase, profile, image, set, out)
+        return GateReport(phase, profile, image, set, out, SpaceRule.launch(input.stage?.dataStaged == true))
     }
 
     private fun block(id: String, title: String, detail: String, reason: String) = Finding(id, Level.BLOCK, title, detail, reason)
@@ -435,7 +451,7 @@ object SwitchGates {
             val near = r.nearest?.let { n -> " Closest is the ${n.label} profile: ${r.mismatches.joinToString(", ")}." }.orEmpty()
             return Gate(
                 block(
-                    ID_PROFILE, "No OneOS profile for this tablet",
+                    ID_PROFILE, "No OneOS profile for this phone",
                     "${f.model} (codename ${f.device.ifEmpty { "unknown" }}, chip ${f.soc.model.ifEmpty { "unknown" }}). " +
                         "This build switches only on: $known.$near",
                     R_PROFILE_NONE,
@@ -472,7 +488,7 @@ object SwitchGates {
             return Gate(finding, if (switching) untestedAck(p, image, images) else null)
         }
         return Gate(
-            Finding(ID_PROFILE, Level.OK, "Tested tablet: ${p.label}", "${p.ids}" + (image?.let { ", with the ${it.shortName} image." } ?: ".")),
+            Finding(ID_PROFILE, Level.OK, "Tested phone: ${p.label}", "${p.ids}" + (image?.let { ", with the ${it.shortName} image." } ?: ".")),
         )
     }
 
@@ -481,17 +497,37 @@ object SwitchGates {
      * is offered (0.4.85: every image of the build counted before, so a One UI 8.5 phone whose systems are
      * all Android 17 passed here and was refused by the installd gate as "One UI was updated").
      */
-    private fun android(f: DeviceFacts, image: ImageRef?, profile: PhoneProfile?, images: List<ImageRef>): Finding {
+    private fun android(f: DeviceFacts, image: ImageRef?, profile: PhoneProfile?, images: List<ImageRef>, a17OnA16: Boolean = false, setId: String? = null): Finding {
         val offered = profile?.choices?.mapNotNull { Images.byId(it.imageId, images) }?.map { it.sdk }?.distinct()?.sorted().orEmpty()
         val sdks = image?.let { listOf(it.sdk) } ?: offered.ifEmpty { images.map { it.sdk }.distinct().sorted() }
         val have = f.androidRelease.ifEmpty { AndroidRelease.name(f.sdk) }
+        // Tester build: One UI 9.5 on One UI 8 (Experimental). Chosen, or with nothing chosen yet the only system
+        // this phone's One UI can run.
+        val experimental = Experimental.a17OnA16Pair(f.sdk, image, a17OnA16, setId) ||
+            (image == null && f.sdk !in sdks && Experimental.a17OnA16Offered(f.sdk, profile, a17OnA16, images))
         return if (f.sdk in sdks) {
             Finding(ID_ANDROID, Level.OK, "Android ${AndroidRelease.name(f.sdk)}", "SDK ${f.sdk}, the same as the image.")
+        } else if (experimental) {
+            // 0.5.57 (owner: "bring COS and OneUI 9.5 to S22 series and others on OneUI 8/8.5 to ... Stable"): the
+            // pair passes like a same-version system, no warning or tick; its sets read One UI 8's codes at runtime.
+            Finding(
+                ID_ANDROID, Level.OK, "Android $have",
+                "This phone runs Android $have (SDK ${f.sdk}); this system's OneOS files are made for it.",
+            )
+        } else if (image != null && Experimental.a17OnA16Offered(f.sdk, profile, a17OnA16, images)) {
+            // Another system of this phone in the tester build: it needs One UI's own Android version.
+            block(
+                ID_ANDROID, "Android version differs from the image",
+                "This phone runs Android $have (SDK ${f.sdk}); the image is Android ${AndroidRelease.name(image.sdk)} " +
+                    "(SDK ${image.sdk}). This test build runs only One UI 9.5 next to One UI 8; choose it, or another " +
+                    "system made for Android $have.",
+                R_ANDROID_DIFFERS,
+            )
         } else if (profile != null && offered.isNotEmpty() && f.sdk < offered.first()) {
             // No system of this phone runs next to its One UI: nothing to choose, One UI has to be updated.
             block(
-                ID_ANDROID, "One UI is older than this tablet's systems",
-                "This tablet runs Android $have (SDK ${f.sdk}); the systems for the ${profile.label} are Android " +
+                ID_ANDROID, "One UI is older than this phone's systems",
+                "This phone runs Android $have (SDK ${f.sdk}); the systems for the ${profile.label} are Android " +
                     "${offered.joinToString { AndroidRelease.name(it) }} (SDK ${offered.joinToString()}). " +
                     "The other system shares One UI's system services, so both must be the same Android version: update One UI first.",
                 R_ANDROID_OLDER,
@@ -499,7 +535,7 @@ object SwitchGates {
         } else {
             block(
                 ID_ANDROID, "Android version differs from the image",
-                "This tablet runs Android $have (SDK ${f.sdk}); " +
+                "This phone runs Android $have (SDK ${f.sdk}); " +
                     "the image is Android ${sdks.joinToString { AndroidRelease.name(it) }} (SDK ${sdks.joinToString()}). " +
                     "The other system shares One UI's system services, so both must be the same Android version.",
                 R_ANDROID_DIFFERS,
@@ -524,7 +560,7 @@ object SwitchGates {
         val m = stage.marker ?: return block(ID_IMAGE, "Nothing prepared yet", "Prepare an image first: ${ImageIdentifier.accepts(p, images)}.", R_IMAGE_NOTHING)
         return when {
             m.profileId != p.id || p.choice(m.imageId) == null -> block(
-                ID_IMAGE, "Prepared for another tablet or image",
+                ID_IMAGE, "Prepared for another phone or image",
                 "The stage holds ${m.imageId} for ${m.profileId}; ${ImageIdentifier.accepts(p, images)}. Prepare again.",
                 R_IMAGE_OTHER_PHONE,
             )
@@ -549,12 +585,14 @@ object SwitchGates {
         }
     }
 
-    private fun installd(input: GateInput, image: ImageRef? = null): Finding {
+    private fun installd(input: GateInput, image: ImageRef? = null, setId: String? = null): Finding {
         // The chosen image's Android version decides the table (0.4.66: One UI 8.5/8.0 for SDK 36 images).
         // With no system chosen yet, the phone's own (0.4.85: Android 17's table was used, so every
         // One UI 8.5 phone with nothing set up, or with a stage of another file set, read "One UI was updated").
         val sdk = image?.sdk ?: input.facts.sdk.takeIf { InstalldExpected.carried(it) != null } ?: 37
-        val p = InstalldExpected.problems(input.installd, if (sdk == 36) input.expectedInstalldA16 else input.expectedInstalld, sdk)
+        // Tester build: One UI 9.5 (SDK 37, codes read at runtime) on One UI 8 takes One UI 8's tables too.
+        val a17 = Experimental.a17OnA16Pair(input.facts.sdk, image, input.a17OnA16, setId)
+        val p = InstalldExpected.problems(input.installd, if (sdk == 36) input.expectedInstalldA16 else input.expectedInstalld, sdk, a17)
         return if (p.isEmpty()) {
             Finding(
                 ID_INSTALLD, Level.OK, "installd interface matches the OneOS files",
@@ -589,37 +627,40 @@ object SwitchGates {
         s.mounts.isNotEmpty() -> block(
             ID_STAGE, "Something is still mounted in the stage",
             "${s.mounts.take(5).joinToString(", ")}${if (s.mounts.size > 5) " and ${s.mounts.size - 5} more" else ""}. " +
-                "Reboot the tablet, then try again.",
+                "Reboot the phone, then try again.",
             R_STAGE_MOUNTED,
         )
         s.activeBridges.isNotEmpty() -> block(
             ID_STAGE, "A guest bridge is still active",
-            "${s.activeBridges.take(5).joinToString(", ")}. Reboot the tablet, then try again.",
+            "${s.activeBridges.take(5).joinToString(", ")}. Reboot the phone, then try again.",
             R_STAGE_BRIDGE,
         )
         s.unfinishedSession -> block(
-            ID_STAGE, "The last session did not end",
-            "The last session was interrupted (a force restart), so One UI is still on the guest's settings. " +
-                "Open Last session > Restore One UI's settings, then switch again.",
+            ID_STAGE, "The phone restarted during the last session",
+            "A few of One UI's settings are still the other system's. Continue puts them back first.",
             R_STAGE_UNFINISHED,
         )
         s.sessionActive -> block(
             ID_STAGE, "A session is still running",
-            "A guest session is still active (its image or mounts are in place). Reboot the tablet, then try again.",
+            "A guest session is still active (its image or mounts are in place). Reboot the phone, then try again.",
             R_STAGE_RUNNING,
         )
         else -> Finding(ID_STAGE, Level.OK, "Nothing mounted, no session running")
     }
 
+    /** An update that keeps the stage's system and its data: root reuses system.raw (reclaimBytes) and the data stays. */
+    private fun keepsData(input: GateInput): Boolean = input.reclaimBytes > 0 && input.stage?.dataStaged == true
+
     private fun space(phase: GatePhase, input: GateInput, image: ImageRef?, set: PackageSet?): Finding? {
         val need = when (phase) {
-            GatePhase.SWITCH -> SpaceRule.LAUNCH_BYTES
-            GatePhase.PREPARE -> image?.let { SpaceRule.toStage(it, set) } ?: return null
+            GatePhase.SWITCH -> SpaceRule.launch(input.stage?.dataStaged == true)
+            GatePhase.PREPARE -> image?.let { SpaceRule.toStage(it, set, keepsData(input)) } ?: return null
         }
         val what = if (phase == GatePhase.SWITCH) {
-            "4 GB data + 1 GB logs + 2 GB margin"
+            if (input.stage?.dataStaged == true) "1 GB logs + 1 GB margin; its data is already on the phone" else "8 GB data + 1 GB logs + 2 GB margin"
         } else {
-            "the ${image!!.shortName} image ${Units.bytes(image.rawBytes)} + files + 4 GB data + 1 GB logs + 2 GB margin"
+            if (keepsData(input)) "the ${image!!.shortName} image ${Units.bytes(image.rawBytes)} (already on the phone) + files + 1 GB logs + 1 GB margin; its data stays"
+            else "the ${image!!.shortName} image ${Units.bytes(image.rawBytes)} + files + 8 GB data + 1 GB logs + 2 GB margin"
         }
         val free = input.freeBytes ?: return block(
             ID_SPACE, "Free space unknown", "Could not read free space on /data; about ${Units.bytes(need)} is needed.", R_SPACE_UNKNOWN,
@@ -629,7 +670,7 @@ object SwitchGates {
             block(
                 ID_SPACE, "Not enough free space",
                 "${Units.bytes(free)} free on /data${if (input.reclaimBytes > 0) " (+ ${Units.bytes(input.reclaimBytes)} freed first)" else ""}; " +
-                    "about ${Units.bytes(need)} needed ($what).",
+                    "about ${Units.bytes(need)} needed ($what), ${Units.bytes(need - have)} short.",
                 if (phase == GatePhase.SWITCH) R_SPACE_SWITCH else R_SPACE_SETUP,
             )
         } else {

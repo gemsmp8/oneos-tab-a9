@@ -30,18 +30,59 @@
     <string name="advanced_logs_summary">Share them with the OneOS team. Personal info is removed first.</string>
     <string name="advanced_restore_summary">Only needed after a force restart during a session</string>
     <string name="advanced_heat_cap_title">Cool down when hot</string>
-    <string name="advanced_heat_cap_summary">One UI\'s heat control doesn\'t run in the other system. From 45 °C, OneOS slows the processor there until the tablet cools down.</string>
+    <string name="advanced_heat_cap_summary">One UI\'s heat control doesn\'t run in the other system. From 45 °C, OneOS slows the processor there until the phone cools down.</string>
+    <string name="advanced_full_logs_title">Full session logs</string>
+    <string name="advanced_full_logs_summary">Records everything the systems do, for bug reports. Off by default: it adds heat and uses storage. Turn it on when something goes wrong, then send a report.</string>
+    <string name="advanced_share_files_title">Share my files with other systems</string>
+    <string name="advanced_share_files_summary">Shows One UI\'s DCIM, Pictures, Download, Documents, Movies and Music inside the other system. Apps there can change and delete these files, as in One UI. Off: each system keeps its own empty storage.</string>
     <string name="advanced_card_help">Help</string>
     <string name="advanced_before_summary">What can break, backups and the screen lock</string>
     <string name="advanced_about_summary">Version, safety and credits</string>
     <string name="advanced_team_summary">Technical screens, for when the OneOS team asks</string>
     <string name="remove_title">Remove OneOS data</string>
-    <string name="remove_summary">Delete the system, old copies and logs OneOS put on this tablet</string>
+    <string name="remove_summary">Remove every system, old copy and log OneOS put on this phone. To remove just one system, use its card.</string>
     <string name="remove_running">Removing OneOS data…</string>
     <string name="remove_busy">OneOS is busy with your phone. Try again in a moment.</string>
     <string name="remove_confirm_title">Remove all OneOS data?</string>
-    <string name="remove_confirm_message">This deletes everything OneOS put on this tablet: the system you set up, with the apps and accounts in it, every old copy, and the session logs. One UI and its apps and data are not touched. OneOS stays installed, and downloaded system files stay where you saved them. This can\'t be undone.</string>
+    <string name="remove_confirm_message">This deletes everything OneOS put on this phone: the system you set up, with the apps and accounts in it, every old copy, and the session logs. One UI and its apps and data are not touched. OneOS stays installed, and downloaded system files stay where you saved them. This can\'t be undone.</string>
     <string name="remove_confirm_run">Remove</string>
+    <string name="manage_start_fresh">Start fresh</string>
+    <string name="manage_start_fresh_summary">Erase its apps and data; it stays set up</string>
+    <string name="manage_start_fresh_title">Start %1$s fresh?</string>
+    <string name="manage_start_fresh_message">This erases the apps, accounts and settings in %1$s. %1$s stays set up and starts like new next time. One UI and its apps and data are not touched.</string>
+    <string name="manage_start_fresh_run">Erase</string>
+    <string name="manage_remove">Remove %1$s</string>
+    <string name="manage_remove_summary">Delete it from this phone and free its space</string>
+    <string name="manage_remove_title">Remove %1$s?</string>
+    <string name="manage_remove_message">This deletes %1$s with its apps, accounts and settings from this phone and frees its space. Saved copies of other systems stay. One UI is not touched. You can set it up again later.</string>
+    <string name="manage_delete_saved">Delete saved %1$s</string>
+    <string name="manage_delete_saved_message">This deletes the saved copy of %1$s with its apps, accounts and settings. You can\'t undo it. One UI and the system set up now aren\'t touched.</string>
+    <string name="environment_manage_failed">Nothing was removed</string>
+    <string name="manage_section">Manage %1$s</string>
+    <string name="manage_progress_removing">Removing %1$s</string>
+    <string name="manage_progress_erasing">Erasing %1$s’s apps and data</string>
+    <string name="manage_progress_deleting_saved">Deleting saved %1$s</string>
+    <string name="manage_progress_starting">Starting…</string>
+    <string name="manage_progress_time">%1$s · keep OneOS open or come back any time</string>
+    <string name="manage_progress_took">Took %1$s</string>
+    <string name="manage_progress_done">Done</string>
+    <string name="manage_card_removing">Removing…</string>
+    <string name="manage_card_erasing">Erasing…</string>
+    <string name="manage_card_deleting">Deleting…</string>
+    <string name="manage_progress_deleting_copy">Deleting %1$s</string>
+    <string name="manage_progress_deleting_all">Deleting all old copies</string>
+    <string name="manage_progress_hide">Hide</string>
+    <string name="tool_app_unknown">OneOS could not tell which app it is. Send a report from the system\'s page.</string>
+    <string name="tool_app_off_title">Turn off %1$s?</string>
+    <string name="tool_app_off_message">%1$s runs a tool in the phone\'s kernel that crashed Galaxy S24 phones during OneOS sessions. OneOS turns the app off (it stays installed with its data) and you can turn it back on here any time. Stopping its tool may restart the phone once.</string>
+    <string name="tool_app_off_run">Turn off</string>
+    <string name="tool_app_off_running">Turning %1$s off. If the phone restarts, open OneOS and switch again.</string>
+    <string name="tool_app_section">Turned off for OneOS</string>
+    <string name="tool_app_on_title">Turn %1$s back on</string>
+    <string name="tool_app_on_summary">Its tool starts again; the next switch will ask to turn it off, and the phone may restart then</string>
+    <string name="tool_app_on_confirm">Turn %1$s back on? The next switch will ask to turn it off again, and stopping its tool then may restart the phone once.</string>
+    <string name="tool_app_on_run">Turn on</string>
+    <string name="manage_busy">OneOS is busy with your phone. Try again in a moment.</string>
 
     <!-- For the OneOS team -->
     <string name="team_title">For the OneOS team</string>
@@ -51,10 +92,10 @@
     <string name="team_phone_summary">Model, chip, software and root</string>
     <string name="team_tests_summary">Read-only. Helps the OneOS team add support for your phone.</string>
     <!-- Run tests' screen, in this edition: "Phone tests", so it is not read as the Test run (the probe keeps "Run tests"). -->
-    <string name="tests_title">Tablet tests</string>
+    <string name="tests_title">Phone tests</string>
     <string name="team_card_setup">Setup and files</string>
     <string name="team_setup_summary">The setup page with every check, the folder and each step</string>
-    <string name="team_file_summary">File names and sizes, the file check, and the system on this tablet</string>
+    <string name="team_file_summary">File names and sizes, the file check, and the system on this phone</string>
 
     <!-- Free up space (OldStagesActivity) -->
     <string name="space_title">Free up space</string>
@@ -79,11 +120,11 @@
     <string name="space_old_kept_since">kept since %1$s</string>
     <string name="space_old_stopped_since">left on %1$s</string>
     <string name="space_old_has_data">with its apps and data</string>
-    <string name="space_old_in_use">in use: restart the tablet first</string>
+    <string name="space_old_in_use">in use: restart the phone first</string>
     <string name="space_deleting">Deleting…</string>
     <string name="space_deleted">Deleted · %1$s freed</string>
     <string name="space_not_deleted">Not deleted</string>
-    <string name="space_not_deleted_line">It may still be in use. Restart the tablet, then try again.</string>
+    <string name="space_not_deleted_line">It may still be in use. Restart the phone, then try again.</string>
     <string name="space_check_again">Check again</string>
     <string name="space_delete_title">Delete this old copy?</string>
     <string name="space_delete_what_of">the old copy of %1$s</string>
@@ -128,7 +169,7 @@
     <string name="last_not_rebooted_summary">This session hasn\'t ended yet, or the switch didn\'t start; the logs say why.</string>
     <string name="last_collect_title">Collect the logs</string>
     <string name="last_collect_again">Collect them again</string>
-    <string name="last_collect_summary">Takes a minute or two. Nothing on the tablet changes.</string>
+    <string name="last_collect_summary">Takes a minute or two. Nothing on the phone changes.</string>
     <string name="last_collecting">Collecting the logs…</string>
     <string name="last_collecting_summary">Personal info is removed as they\'re read.</string>
     <string name="last_collect_failed">Couldn\'t collect the logs</string>
@@ -136,7 +177,7 @@
     <string name="last_collected">Logs collected</string>
     <string name="last_collected_summary">Numbers, Wi-Fi names and accounts were removed.</string>
     <string name="last_view_summary">Look at them, or send them to the OneOS team</string>
-    <string name="last_privacy_summary">The switch and return logs, the other system\'s start-up logs and text reports on the tablet\'s state. Lines about messages, contacts, Wi-Fi and places are dropped; numbers, IDs, emails, Wi-Fi names, accounts and file names are removed as they\'re read. Never screenshots or recordings.</string>
+    <string name="last_privacy_summary">The switch and return logs, the other system\'s start-up logs and text reports on the phone\'s state. Lines about messages, contacts, Wi-Fi and places are dropped; numbers, IDs, emails, Wi-Fi names, accounts and file names are removed as they\'re read. Never screenshots or recordings.</string>
     <string name="last_collect_dialog_message">OneOS only reads. Saved Wi-Fi names are read only to remove them from the logs; they\'re never saved or shared. Personal info is removed before anything is written.</string>
     <string name="last_collect_run">Collect</string>
     <string name="last_restore_summary">The last session didn\'t return normally. This puts back the settings One UI had before it.</string>
@@ -152,27 +193,27 @@
     <!-- Use a downloaded file (ImageActivity); "File details and checks" from the OneOS team's entry -->
     <string name="image_title">Use a downloaded file</string>
     <string name="image_title_team">File details and checks</string>
-    <string name="image_no_profile_title">No system for this tablet yet</string>
-    <string name="image_no_profile_summary">This version of OneOS has none for this phone. Tablet details, in Settings › For the OneOS team, shows why.</string>
+    <string name="image_no_profile_title">No system for this phone yet</string>
+    <string name="image_no_profile_summary">This version of OneOS has none for this phone. Phone details, in Settings › For the OneOS team, shows why.</string>
     <string name="image_cat_file">Your file</string>
     <string name="image_pick_summary">Opens your files. OneOS reads only the file you pick.</string>
-    <string name="image_not_used">%1$s · not used: setup reuses the system already on this tablet</string>
-    <string name="image_file_ok">It\'s %1$s for this tablet</string>
+    <string name="image_not_used">%1$s · not used: setup reuses the system already on this phone</string>
+    <string name="image_file_ok">It\'s %1$s for this phone</string>
     <string name="image_check_title">Check the file</string>
     <string name="image_check_summary">Reads the whole file to make sure it isn\'t damaged. Takes a minute or two.</string>
     <string name="image_checking">Checking the file… %1$d%%</string>
     <string name="image_checking_bytes">%1$s of %2$s</string>
     <string name="image_use_gz_title">Use this file instead</string>
-    <string name="image_use_gz_summary">Setup then uses this file, not the system already on this tablet</string>
+    <string name="image_use_gz_summary">Setup then uses this file, not the system already on this phone</string>
     <string name="image_forget_summary">OneOS stops using it. The file stays in your files.</string>
-    <string name="image_cat_on_phone">Already on this tablet</string>
-    <string name="image_look_summary">If a system is already on this tablet, setup can reuse it and skip the download. Nothing on the tablet changes.</string>
+    <string name="image_cat_on_phone">Already on this phone</string>
+    <string name="image_look_summary">If a system is already on this phone, setup can reuse it and skip the download. Nothing on the phone changes.</string>
     <string name="image_look_failed">That didn\'t finish. Try again; the reason is under Details.</string>
     <string name="image_look_dialog_title">Look as root?</string>
-    <string name="image_look_dialog_message">OneOS only reads what\'s in its folder. Nothing on the tablet changes.</string>
+    <string name="image_look_dialog_message">OneOS only reads what\'s in its folder. Nothing on the phone changes.</string>
     <string name="image_look_run">Look</string>
-    <string name="image_on_phone_ok">%1$s is on this tablet</string>
-    <string name="image_on_phone_none">No system on this tablet yet</string>
+    <string name="image_on_phone_ok">%1$s is on this phone</string>
+    <string name="image_on_phone_none">No system on this phone yet</string>
     <string name="image_use_on_phone_title">Reuse it</string>
     <string name="image_use_on_phone_summary">Skips the download. Setup keeps its apps and data.</string>
     <string name="image_on_phone_chosen">Setup reuses it</string>
@@ -184,7 +225,7 @@
     <string name="image_choice_sizes">%1$s download · %2$s once set up</string>
     <string name="image_details_summary">File names, sizes and what the checks found</string>
     <string name="image_details_file">%1$s\n%2$s, unpacks to %3$s. %4$s.</string>
-    <string name="image_details_check">Check the file compares the whole file\'s SHA-256 with the one built into OneOS. Look for a system on this tablet reads OneOS\'s folder as root, read-only.</string>
+    <string name="image_details_check">Check the file compares the whole file\'s SHA-256 with the one built into OneOS. Look for a system on this phone reads OneOS\'s folder as root, read-only.</string>
     <string name="image_details_sha">SHA-256 of the picked file</string>
     <string name="image_details_look">The last look said</string>
 
@@ -193,13 +234,13 @@
     <string name="prepare_title_team">Setup details</string>
     <string name="prepare_intro">Sets the system up again in OneOS\'s own folder. It takes about 15 minutes; One UI keeps working meanwhile.</string>
     <string name="prepare_intro_safe">Nothing outside that folder changes. What\'s set up now is kept, or kept as an old copy: never deleted.</string>
-    <string name="prepare_check_summary">Root, free space, the screen lock and what\'s set up now. Nothing on the tablet changes.</string>
+    <string name="prepare_check_summary">Root, free space, the screen lock and what\'s set up now. Nothing on the phone changes.</string>
     <string name="prepare_check_failed">The check didn\'t finish. Try again; the reason is under Details.</string>
     <string name="prepare_checks_ok">Everything is in place</string>
-    <string name="prepare_check_dialog_message">OneOS only reads; nothing on the tablet changes.\n\nIf your root app doesn\'t ask, allow OneOS in it first.</string>
+    <string name="prepare_check_dialog_message">OneOS only reads; nothing on the phone changes.\n\nIf your root app doesn\'t ask, allow OneOS in it first.</string>
     <string name="prepare_check_run">Check</string>
     <string name="prepare_need_full">Tap Check again before setting up</string>
-    <string name="prepare_on_phone_needs_keep">To reuse the system on this tablet, choose Keep its apps and data</string>
+    <string name="prepare_on_phone_needs_keep">To reuse the system on this phone, choose Keep its apps and data</string>
     <string name="prepare_cat_stage">What\'s set up now</string>
     <string name="prepare_stage_none">Nothing set up yet</string>
     <string name="prepare_stage_empty">OneOS\'s folder is empty</string>
@@ -228,14 +269,16 @@
     <string name="prepare_running_title">Setting up · %1$d%%</string>
     <string name="prepare_stop_summary">Stops after the current file. The system is then not set up, and the switch stays off until you set it up again.</string>
     <string name="prepare_done">Finished</string>
+    <string name="prepare_first_session_title">First session: apps are optimized</string>
+    <string name="prepare_first_session_summary">The first session after this update compiles every app for the new system, for about 10–20 minutes. The phone may be warm and slower until the “Apps optimized” notification appears.</string>
     <string name="prepare_not_done">Didn\'t finish</string>
     <string name="prepare_moved_title">Kept as old copies</string>
     <string name="prepare_delete_gz_summary">%1$s isn\'t needed now. If you set up again later, you\'ll need to download it once more.</string>
     <string name="prepare_delete_gz_message">Delete %1$s? The system set up from it stays.</string>
     <string name="prepare_dialog_title">Start setup?</string>
-    <string name="prepare_dialog_message">It takes about 15 minutes; keep OneOS open and the tablet plugged in. OneOS writes only in its own folder and checks every file before it\'s used.</string>
+    <string name="prepare_dialog_message">It takes about 15 minutes; keep OneOS open and the phone plugged in. OneOS writes only in its own folder and checks every file before it\'s used.</string>
     <string name="prepare_dialog_gz">Uses the file you downloaded for %1$s.</string>
-    <string name="prepare_dialog_on_phone">Reuses %1$s already on this tablet; it\'s checked first (about a minute).</string>
+    <string name="prepare_dialog_on_phone">Reuses %1$s already on this phone; it\'s checked first (about a minute).</string>
     <string name="prepare_dialog_team">As root, through its root script, in /data/local/tmp/oneos only: the system image, the OneOS files, the installd table and the session settings. Root checks each file\'s size and SHA-256 before it is used. A folder OneOS 0.3.6 or earlier made under its old name is renamed first; nothing in it changes.</string>
     <string name="prepare_details_summary">Every check, the folder as root read it, each step</string>
     <string name="prepare_what_summary">As root, OneOS unpacks the image into /data/local/tmp/oneos (5 to 11 GB) and puts the OneOS files and session scripts next to it, checking each one\'s SHA-256. It takes about 15 minutes.</string>
@@ -250,7 +293,7 @@
     <string name="switch_back_auto_summary">If %1$s doesn\'t finish starting, stops, or the screen stays black, One UI comes back by itself after a few minutes.</string>
     <string name="switch_back_force_summary">Hold Power + Volume Down until it restarts into One UI. Afterwards, tap Restore One UI\'s settings in Settings › Last session.</string>
     <string name="switch_back_root_summary">If root needs turning on again after a restart, do that, then open OneOS. Last session shows how it went.</string>
-    <string name="switch_check_summary">Every check again: root, the set-up system, the screen lock, battery and free space. Nothing on the tablet changes.</string>
+    <string name="switch_check_summary">Every check again: root, the set-up system, the screen lock, battery and free space. Nothing on the phone changes.</string>
     <string name="switch_need_full">Tap Check again first</string>
     <string name="switch_cat_go">Test run and switch</string>
     <string name="switch_dry_title">Test run</string>
@@ -258,13 +301,13 @@
     <string name="switch_go_summary">Every check runs again, then One UI closes and %1$s starts</string>
     <string name="advanced_card_calls">Calls</string>
     <string name="advanced_sec_ims_title">Use One UI\'s calling service (VoLTE)</string>
-    <string name="advanced_sec_ims_summary">On by default. Takes this tablet\'s own Samsung calling service (IMS) into the other system so calls and texts can use VoLTE on networks without 2G or 3G. Nothing is sent to anyone; One UI\'s files are only read. Turn it off if calls worked better without it.</string>
+    <string name="advanced_sec_ims_summary">On by default. Takes this phone\'s own Samsung calling service (IMS) into the other system so calls and texts can use VoLTE on networks without 2G or 3G. Nothing is sent to anyone; One UI\'s files are only read. Turn it off if calls worked better without it.</string>
     <string name="advanced_edm_stub_title">Camera without the Knox wait</string>
     <string name="advanced_edm_stub_summary">On by default. One UI\'s camera service asks Knox on every camera open and waits 5 seconds for a service the other system does not have, so most camera apps give up first. This answers for it. If the camera stops working with this on, turn it off.</string>
     <string name="advanced_card_risky">Risky</string>
-    <string name="advanced_card_risky_tag">Can erase the tablet</string>
+    <string name="advanced_card_risky_tag">Can erase the phone</string>
     <string name="advanced_allow_lock_title">Switch with a screen lock set</string>
-    <string name="advanced_allow_lock_summary">Normally OneOS will not switch while a PIN, pattern, password, fingerprint or face lock is on. Your One UI apps and photos are encrypted behind that lock: if a session leaves the tablet unable to accept it, the only way back is a factory reset, which erases everything. This has happened to a tester. Turn this on only if you accept that risk.</string>
+    <string name="advanced_allow_lock_summary">Normally OneOS will not switch while a PIN, pattern, password, fingerprint or face lock is on. Your One UI apps and photos are encrypted behind that lock: if a session leaves the phone unable to accept it, the only way back is a factory reset, which erases everything. This has happened to a tester. Turn this on only if you accept that risk.</string>
     <string name="switch_hide_gms_title">Hide Google apps this time</string>
     <string name="switch_hide_gms_summary">Leaves Play services and the Play Store out of %1$s this time only. Nothing else changes.</string>
     <string name="switch_dialog_gms_hidden">Google apps are hidden this time.</string>
@@ -274,21 +317,21 @@
     <string name="switch_go_dialog_back_app">To come back, tap Back to One UI in %1$s, or hold Volume Up + Volume Down for 3 seconds. Stuck on the OneOS logo? Hold Power + Volume Down.</string>
 
     <!-- Before you start (read again from Advanced › Help) -->
-    <string name="before_experimental_summary">It switches the tablet into another system without flashing. Things can break.</string>
-    <string name="before_lock_summary">Remove your PIN, pattern, password, fingerprint and face unlock before switching. If the tablet gets stuck restarting, a locked tablet may not let you recover it.</string>
+    <string name="before_experimental_summary">It switches the phone into another system without flashing. Things can break.</string>
+    <string name="before_lock_summary">Remove your PIN, pattern, password, fingerprint and face unlock before switching. If the phone gets stuck restarting, a locked phone may not let you recover it.</string>
     <string name="before_apps_summary">Apps in the other system can get the same root as One UI. One that does could reach One UI\'s data: install only apps you trust, and never grant root to ones you don\'t know.</string>
 
     <!-- About OneOS and Phone details (main's texts, in plain words and naming no system, for this edition) -->
     <string name="tested_scope">Tested on the Z Fold (F8U), S26 Ultra, S25 Ultra and S25.</string>
-    <string name="about_what_summary">Runs another Android system next to One UI on a rooted tablet, and comes back to One UI, usually without a restart. Nothing is flashed.</string>
+    <string name="about_what_summary">Runs another Android system next to One UI on a rooted phone, and comes back to One UI, usually without a restart. Nothing is flashed.</string>
     <string name="about_version_scope_summary">Sets up a system you downloaded in its own folder and switches to it. Back to One UI or Volume Up + Down brings you back. OneOS downloads nothing itself and deletes nothing outside its folder without asking.</string>
-    <string name="about_tested_summary">Tested on the Z Fold (F8U), S26 Ultra, S25 Ultra and S25. Other tablets are untested.</string>
+    <string name="about_tested_summary">Tested on the Z Fold (F8U), S26 Ultra, S25 Ultra and S25. Other phones are untested.</string>
     <string name="about_safety_summary">Every change OneOS makes as root is checked first, by the app and by root. Nothing outside OneOS\'s folder is ever deleted, and the other system is kept away from One UI\'s data.</string>
-    <string name="report_title">Tablet details</string>
-    <string name="report_warning_next">Setup and the switch run their own checks and stop anything this tablet can\'t run.</string>
+    <string name="report_title">Phone details</string>
+    <string name="report_warning_next">Setup and the switch run their own checks and stop anything this phone can\'t run.</string>
 
     <!-- Session logs and the credits (main's texts, in plain words, for this edition) -->
-    <string name="logs_delete_summary">Removes these logs from OneOS. The tablet keeps its own copy in OneOS\'s folder until your next switch.</string>
+    <string name="logs_delete_summary">Removes these logs from OneOS. The phone keeps its own copy in OneOS\'s folder until your next switch.</string>
     <string name="about_credit_oneos_summary">The app and the changes OneOS makes to each system. Its session scripts started from the project credited below.</string>
     <!-- The team's test channel for the app's own update (0.4.41, AppUpdater). -->
     <string name="team_update_test">Test updates</string>
@@ -332,7 +375,7 @@
         <item quantity="one">Bringing %d app…</item>
         <item quantity="other">Bringing %d apps…</item>
     </plurals>
-    <string name="bring_working_summary">Copying into %1$s. Big apps can take several minutes; keep the tablet unlocked. You can leave this screen.</string>
+    <string name="bring_working_summary">Copying into %1$s. Big apps can take several minutes; keep the phone unlocked. You can leave this screen.</string>
     <string name="bring_remove">Remove brought apps</string>
     <string name="bring_remove_summary">Deletes the copies from %1$s. Apps it already installed stay there, and nothing changes on One UI.</string>
     <string name="bring_removing">Removing the brought apps…</string>
@@ -356,7 +399,7 @@
     <string name="bring_details_how">About a minute after its home screen shows, %1$s installs each brought app and puts the copied data under it, so it opens signed in. An app you bring again is updated there, and its data in %1$s is replaced by One UI\'s newer copy; an app %1$s has already installed is only replaced when you tick it again and say so in Bring now (starting %1$s never copies it again). The copies live inside the system set up now: setting a system up fresh starts without them, and Remove brought apps deletes them.</string>
     <string name="bring_details_brought">Brought</string>
     <string name="bring_details_none">Nothing has been brought yet.</string>
-    <string name="bring_details_skipped">Ticked but not brought (not installed as a user app, not enough free space, or its data couldn\'t be read: unlock the tablet and try again)</string>
+    <string name="bring_details_skipped">Ticked but not brought (not installed as a user app, not enough free space, or its data couldn\'t be read: unlock the phone and try again)</string>
     <!-- Build 104: Select all, what became of each copy, and what is newer on One UI. -->
     <string name="bring_select_all">Select all</string>
     <plurals name="bring_select_all_n">
@@ -424,4 +467,15 @@
     <string name="bring_change_data">One UI has newer data</string>
     <string name="bring_change_app">Updated on One UI since</string>
     <string name="bring_change_gone">No longer installed on One UI</string>
+    <!-- 0.5.17 (owner): the warning before "Switch with a screen lock set" (LockRiskDialog). -->
+    <string name="lock_risk_title">Switch with a screen lock: you take the risk</string>
+    <string name="lock_risk_message">Recent Samsung firmware blocks Download Mode while a PIN, pattern, password, fingerprint or face lock is set. If a switch goes wrong with your lock on, your phone may not start and may not reach Download Mode either: then the only way back is a factory reset, which erases everything on it. This has happened to a tester.\n\nA Download Mode module (such as backdownload) lowers this risk but does not remove it. Back up first. You alone are responsible for what happens to your phone and its data.</string>
+    <string name="lock_risk_accept_wait">I understand the risk (%1$d)</string>
+    <string name="lock_risk_accept">I understand the risk</string>
+    <string name="guest_fp_clear_title">Remove fingerprints added in other systems</string>
+    <string name="guest_fp_clear_summary">Fingerprints you added inside OneOS systems stay on the phone, even after a system is removed. One UI\'s own fingerprints are not affected.</string>
+    <string name="guest_fp_clear_confirm">This removes every fingerprint you added inside the systems you start with OneOS (all of them at once). Your One UI fingerprints stay as they are.\n\nYou can add fingerprints again inside a system at any time.</string>
+    <string name="guest_fp_clear_action">Remove</string>
+    <string name="guest_fp_clear_done">Fingerprints added in other systems were removed. Your One UI fingerprints stay.</string>
+    <string name="guest_fp_clear_failed">Could not remove them: %1$s</string>
 </resources>

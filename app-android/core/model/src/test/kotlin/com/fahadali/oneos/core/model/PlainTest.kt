@@ -29,6 +29,7 @@ class PlainTest {
         add(SwitchGates.ID_PROFILE, Level.BLOCK, SwitchGates.R_PROFILE_NONE, SwitchGates.R_PROFILE_DISABLED)
         add(SwitchGates.ID_PROFILE, Level.WARN, SwitchGates.R_PROFILE_UNTESTED)
         add(SwitchGates.ID_ANDROID, Level.BLOCK, SwitchGates.R_ANDROID_DIFFERS, SwitchGates.R_ANDROID_OLDER)
+        add(SwitchGates.ID_ANDROID, Level.WARN, SwitchGates.R_ANDROID_EXPERIMENTAL) // tester build only
         add(SwitchGates.ID_FORM, Level.BLOCK, SwitchGates.R_FORM_MISMATCH)
         add(
             SwitchGates.ID_IMAGE, Level.BLOCK,
@@ -54,6 +55,7 @@ class PlainTest {
         add(CpuRules.ID_APP_FEATURES, Level.WARN, CpuRules.R_APP_FEATURES)
         add(Profiles.ID_NOTE_OLDER_VENDOR, Level.WARN, Profiles.R_OLDER_VENDOR)
         add(Profiles.ID_NOTE_EXPECT_NO_START, Level.WARN, Profiles.R_EXPECT_NO_START)
+        add(Profiles.ID_NOTE_FOLD4_ISSUES, Level.WARN, Profiles.R_FOLD4_ISSUES)
         add(SwitchGates.ID_LOGS, Level.WARN, SwitchGates.R_LOGS)
         add(SwitchGates.ID_ZYGISK, Level.WARN, SwitchGates.R_ZYGISK_OLD)
     }
@@ -124,7 +126,7 @@ class PlainTest {
         assertEquals(FixAction.TRY_AGAIN, of(SwitchGates.ID_ROOT, SwitchGates.R_ROOT_DENIED).action)
         // KernelSU hides su from apps it has not allowed: with a root app found, no su is a grant to give.
         assertEquals("Allow root access", of(SwitchGates.ID_ROOT, SwitchGates.R_ROOT_NO_SU, pf = PlainFacts(rootApp = "KernelSU")).title)
-        assertEquals("OneOS needs a rooted tablet", of(SwitchGates.ID_ROOT, SwitchGates.R_ROOT_NO_SU).title)
+        assertEquals("OneOS needs a rooted phone", of(SwitchGates.ID_ROOT, SwitchGates.R_ROOT_NO_SU).title)
         // Space: what is missing, from the facts.
         val space = of(SwitchGates.ID_SPACE, SwitchGates.R_SPACE_SETUP, pf = PlainFacts(freeBytes = 15_000_000_000, needBytes = 22_100_000_000))
         assertEquals("Free up 7.1 GB to set up ColorOS 17", space.title)
@@ -133,7 +135,7 @@ class PlainTest {
         // The phone list comes from the profiles: every name while they fit one line (0.4.28),
         // the families once they do not (0.4.29, with the A57 and Z Flip5).
         assertEquals(
-            "OneOS works on 56 Galaxy tablets so far: Z Fold, S, Z Flip, A, T, F and M models; the README lists them.",
+            "OneOS works on 72 Galaxy phones and tablets so far: Z Fold, S, Z Flip, A, F, M and Tab models; the README lists them.",
             of(SwitchGates.ID_PROFILE, SwitchGates.R_PROFILE_NONE).line,
         )
         assertEquals("the Galaxy Z Fold (F8U), S26 Ultra and S25", Plain.phoneList(listOf(Profiles.F8U, Profiles.S_ULTRA_8850, Profiles.S_8750)))
@@ -197,33 +199,47 @@ class PlainTest {
         assertEquals("Your root app is missing a tool", r("no busybox at the root manager's paths").title)
         assertEquals("Your root app is missing a tool", r("no resetprop at the root manager's paths").title)
         assertEquals("OneOS can't read the volume keys", r("no Volume Up key found (getevent)").title)
-        assertEquals(FixAction.FREE_UP_SPACE, r("less than 7 GiB free on /data").action)
-        assertEquals("Charge your tablet", r("battery at 12% and not charging").title)
-        assertEquals("Let your tablet cool down", r("battery too warm").title)
+        assertEquals(FixAction.FREE_UP_SPACE, r("less than 11 GiB free on /data").action)
+        assertEquals("Charge your phone", r("battery at 12% and not charging").title)
+        assertEquals("Let your phone cool down", r("battery too warm").title)
         assertEquals(FixAction.OPEN_OLD_SWITCHER_INFO, r("the old switcher (com.wewaffles.onelineage) is installed: uninstall it").action)
         assertEquals(FixAction.RESTORE, r("the last session never returned: restore One UI's settings first (Last session)").action)
         assertEquals(FixAction.UPDATE, r("prepared by app build 8, this is build 9: prepare again").action)
         // The started switch's own refusal, passed on by root since 0.4.96.
-        val full = "One UI's property space is nearly full (4 KB left in u:object_r:system_prop:s0): the sessions since the tablet last " +
-            "restarted used it up. Restart the tablet, then switch again"
-        assertEquals("Restart your tablet first", r(full).title)
+        val full = "One UI's property space is nearly full (4 KB left in u:object_r:system_prop:s0): the sessions since the phone last " +
+            "restarted used it up. Restart the phone, then switch again"
+        assertEquals("Restart your phone first", r(full).title)
         assertTrue(r(full).line, "ran out of room" in r(full).line)
         check(r(full), Images.FIND_N6, full)
         assertTrue("still running" in r("a session of this stage is still running").line)
         val thermal = "One UI's thermal HAL is not running (thermal service: HAL Ready: false) and a root module that turns thermal " +
             "control off is on: some_module. The other system's framework would wait for that HAL and stop after a minute, and One " +
-            "UI's own after the return too. Turn the module off in your root manager, restart the tablet, then switch again"
+            "UI's own after the return too. Turn the module off in your root manager, restart the phone, then switch again"
         assertEquals("Turn off the thermal module first", r(thermal).title)
         assertTrue(r(thermal).line, "Turn it off" in r(thermal).line)
         check(r(thermal), Images.FIND_N6, thermal)
         val mounted = "mounted under the stage (/data/local/tmp/oneos/root ): a session is running or never returned; return to One UI (reboot) first"
-        assertEquals("Restart your tablet first", r(mounted).title)
+        assertEquals("Restart your phone first", r(mounted).title)
         assertEquals(FixAction.NONE, r(mounted).action)
         assertEquals(FixAction.RESTORE, r("the last session never returned: restore One UI's settings first (Last session)").action)
+        val timer = "the app com.roottimer.app runs a kernel tool (libtimer.so, pid 16066) that crashed the kernel of S24 phones during " +
+            "OneOS sessions. It starts again after every restart, so restarting does not help: uninstall com.roottimer.app (Settings, " +
+            "Apps; the phone may restart once while its tool closes), then switch again"
+        assertEquals("Turn off an app first", r(timer).title)
+        assertEquals(FixAction.TURN_OFF_TOOL_APP, r(timer).action)
+        assertTrue(r(timer).line, r(timer).line.startsWith("com.roottimer.app "))
+        check(r(timer), Images.FIND_N6, timer)
+        check(r("the app com.example.a.very.long.package.name.that.goes.on runs its kernel tool (libtimer.so, pid 1)"), Images.FIND_N6, "long")
+        // 0.5.28: the switch stops the tool itself and refuses only when it survives: a restart, no Turn it off.
+        val survived = r("the app com.roottimer.app runs a kernel tool (libtimer.so, pid 16066) that crashed the kernel of S24 phones during " +
+            "OneOS sessions, and it did not stop: restart the phone, then switch again")
+        assertEquals("Restart the phone first", survived.title)
+        assertEquals(FixAction.NONE, survived.action)
+        check(survived, Images.FIND_N6, "survived")
         val other = r("pm does not answer")
         assertEquals("Couldn't switch", other.title)
         assertEquals(FixAction.SEND_REPORT, other.action)
-        for (p in listOf("no busybox", "no Volume Up key", "less than 7 GiB free on /data", "battery too warm", "x", "pm does not answer")) {
+        for (p in listOf("no busybox", "no Volume Up key", "less than 11 GiB free on /data", "battery too warm", "x", "pm does not answer")) {
             check(r(p), Images.FIND_N6, p)
         }
     }
@@ -235,6 +251,11 @@ class PlainTest {
         assertEquals("Pixel 11 Fold isn't ready. Set it up again whenever you like.", s("x", stopped = true).line)
         assertEquals("The download is damaged", s("The image: the .gz SHA-256 differs").title)
         assertEquals("The download is damaged", s("The image: unpacked to 5 bytes, not 10").title)
+        // 0.5.45: the line says what to do with the broken file, and names a download manager for Chrome's broken downloads.
+        s("The image: the .gz SHA-256 differs").line.let {
+            assertTrue(it, "Delete it, download Pixel 11 Fold again" in it && "ADM" in it)
+        }
+        assertEquals(FixAction.DOWNLOAD_AGAIN, s("The image: the .gz SHA-256 differs").action)
         assertEquals("This copy of OneOS is damaged", s("art_payload.img in the app is damaged").title)
         assertEquals("One UI changed during setup", s("installd table: host_installd.table: services.jar is not the jar the table was derived from (One UI updated?)").title)
         assertEquals("Couldn't read the download", s("IOException: cannot open the picked file").title)

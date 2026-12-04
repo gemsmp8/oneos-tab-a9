@@ -407,13 +407,17 @@ object ShellScan {
  * phone's user data, reboots, settings, package wipes or mounts.
  */
 object StageAudit {
-    val VERBS = listOf("guest-runtime", "guest-module", "guest-module-state", "begin", "receive", "keep-raw", "keep-files", "table", "env", "finish", "launch", "recover", "old-list", "purge", "restore", "remove", "selfupdate", "bring-collect", "bring-clear", "bring-status", "bring-forget", "bring-catalog", "bring-add")
+    val VERBS = listOf("guest-runtime", "guest-module", "guest-module-state", "begin", "receive", "keep-raw", "keep-files", "table", "env", "finish", "launch", "recover", "old-list", "purge", "restore", "remove", "remove-system", "tool-app", "reset-data", "guest-fp-clear", "selfupdate", "bring-collect", "bring-clear", "bring-status", "bring-forget", "bring-catalog", "bring-add", "debloat")
 
     val ALLOWED: Set<String> = setOf(
         "umask", "[", "echo", "printf", "id", "stat", "awk", "sed", "grep", "sort", "head", "tail", "cut", "tr", "wc",
         "cat", "ls", "mkdir", "mv", "cp", "rm", "chown", "chmod", "sha256sum", "date", "getprop", "pm", "getevent", "du",
         "env", "unset", "export", "set", "read", "exit", "return", "shift", "true", "false", "break", "continue", "exec",
         "trap", "am", "od", "find", "sleep",
+        // 0.5.17: tool-app off stops the one process whose program is that app's libtimer.so (tool_pids).
+        "kill",
+        // 0.5.57: guest-fp-clear clears gatekeeper's record of the guests' fingerprint user (GUEST_FP_SERVICE only).
+        "service",
     )
 
     private val WRITES = setOf("mkdir", "mv", "cp", "rm", "chown", "chmod")
@@ -463,9 +467,36 @@ object StageAudit {
      * second. `sleep 1` there, and no other sleep anywhere.
      */
     private const val LAUNCH_WAIT_FUNCTION = "switch_verdict"
+
+    /**
+     * Fingerprints added in guest systems (0.5.57): do_guest_fp_clear's two writes outside the stage. It deletes
+     * files (rm -f, never -r) of exactly the guests' fingerprint user's two driver folders, the loop over
+     * GUEST_FP_WORDS (User_90 only: never One UI's User_0 or another user), and clears gatekeeper's record of uid 90
+     * with the one service call GUEST_FP_SERVICE. Nothing else in the script names those folders or calls service.
+     */
+    private const val GUEST_FP_FUNCTION = "do_guest_fp_clear"
+    private val GUEST_FP_WORDS = listOf("\"\$DATA/vendor/biometrics/fp/User_90/\"*", "\"\$DATA/vendor/biometrics/info/User_90/\"*")
+    private val GUEST_FP_SERVICE = listOf("call", "android.service.gatekeeper.IGateKeeperService", "5", "i32", "90")
     private const val UPSRC_VALUE = "\"\$DATA/user/0/\$APP_PACKAGE/files/oneos-update/OneOS.apk\""
     private val SELFUPDATE_PM = listOf("install", "-r", "--pkg", "\"\$APP_PACKAGE\"", "\"\$upapk\"")
     private val SELFUPDATE_AM = listOf("start", "-n", "\"\$APP_PACKAGE/.ui.MainActivity\"")
+
+    /**
+     * An app's kernel tool (do_tool_app only, 0.5.10): `pm disable-user` of a package whose libtimer.so
+     * runs now, and `pm enable` of one the stage's record names, both for user 0 and `"$2"` only.
+     */
+    private const val TOOL_APP_FUNCTION = "do_tool_app"
+    private val TOOL_APP_PM = setOf(
+        listOf("disable-user", "--user", "0", "\"\$2\""),
+        listOf("enable", "--user", "0", "\"\$2\""),
+    )
+
+    /**
+     * Bring apps' system apps (0.5.35, PR #328): bring_system_records lists One UI's system packages with
+     * their APK paths and uids (`pm list packages -s -f -U --user 0 "$@"`), a read; nothing else of pm.
+     */
+    private const val BRING_SYSTEM_FUNCTION = "bring_system_records"
+    private val BRING_SYSTEM_PM = listOf("list", "packages", "-s", "-f", "-U", "--user", "0", "\"\$@\"")
 
     /**
      * Bring apps (0.4.75): the script's reads of One UI's app data, never a
@@ -487,6 +518,9 @@ object StageAudit {
     private const val BRING_SOURCES_FUNCTION = "bring_sources"
     private const val BCE_VALUE = "\"\$PROC/1/root\$DATA/data/\$pkg\""
     private const val BDE_VALUE = "\"\$PROC/1/root\$DATA/user_de/0/\$pkg\""
+    /** 0.5.31: while a session runs, the switch's read-only view of One UI's folders (guest_prepare.sh). */
+    private const val BCE_LIVE_VALUE = "\"\$T/mnt/oneos_oneui/data/\$pkg\""
+    private const val BDE_LIVE_VALUE = "\"\$T/mnt/oneos_oneui/user_de/0/\$pkg\""
     private val BFROM_WORDS = setOf(
         listOf("\"\$BCE\"/*", "\"\$BCE\"/.[!.]*", "\"\$BCE\"/..?*"),
         listOf("\"\$BDE\"/*", "\"\$BDE\"/.[!.]*", "\"\$BDE\"/..?*"),
@@ -581,6 +615,8 @@ object StageAudit {
             if (l.variable == "MFROM" && l.words != MFROM_WORDS) p += "line ${l.line}: for MFROM in ${l.words.joinToString(" ")}"
             if (l.variable == "HELPER" && l.words != HELPER_WORDS) p += "line ${l.line}: for HELPER in ${l.words.joinToString(" ")}"
             if (l.variable == "BFROM" && l.words !in BFROM_WORDS) p += "line ${l.line}: for BFROM in ${l.words.joinToString(" ")}"
+            if (l.variable == "GFP" && l.words != GUEST_FP_WORDS) p += "line ${l.line}: for GFP in ${l.words.joinToString(" ")}"
+            if (l.variable != "GFP" && l.words.any { it.contains("/biometrics") }) p += "line ${l.line}: for ${l.variable} over a biometrics folder"
         }
         for (a in scan.assignments) {
             val v = a.value.removePrefix("\"")
@@ -598,13 +634,19 @@ object StageAudit {
                 "L" -> if (a.value != RootScript.LEGACY_STAGE && !a.value.matches(Regex("^/[A-Za-z0-9._/-]+$"))) p += "line ${a.line}: L=${a.value}"
                 "OLD" -> if (!v.startsWith("\$STAGE.old-") && !self) p += "line ${a.line}: OLD=${a.value}"
                 "upsrc" -> if (a.value != UPSRC_VALUE || a.function != SELFUPDATE_FUNCTION) p += "line ${a.line}: upsrc=${a.value}"
-                "BCE" -> if (a.value != BCE_VALUE || a.function != BRING_SOURCES_FUNCTION) p += "line ${a.line}: BCE=${a.value}"
-                "BDE" -> if (a.value != BDE_VALUE || a.function != BRING_SOURCES_FUNCTION) p += "line ${a.line}: BDE=${a.value}"
+                "BCE" -> if ((a.value != BCE_VALUE && a.value != BCE_LIVE_VALUE) || a.function != BRING_SOURCES_FUNCTION) p += "line ${a.line}: BCE=${a.value}"
+                "BDE" -> if ((a.value != BDE_VALUE && a.value != BDE_LIVE_VALUE) || a.function != BRING_SOURCES_FUNCTION) p += "line ${a.line}: BDE=${a.value}"
                 "BFROM" -> p += "line ${a.line}: BFROM=${a.value} (only the loops set it)"
+                "GFP" -> p += "line ${a.line}: GFP=${a.value} (only the guest-fp-clear loop sets it)"
                 "ref" -> if (a.value != BRING_REF_VALUE) p += "line ${a.line}: ref=${a.value}"
                 "OLD_PARENT" -> if (a.value != "\"\$DATA/local/tmp\"") p += "line ${a.line}: OLD_PARENT=${a.value}"
                 "OLDDIR" -> if (a.value != "\"\$OLD_PARENT/\$1\"" || a.function != PURGE_FUNCTION) p += "line ${a.line}: OLDDIR=${a.value}"
                 "RFROM" -> if (a.value != "\"\$OLD_PARENT/\$1\"" || a.function != RESTORE_FUNCTION) p += "line ${a.line}: RFROM=${a.value}"
+                // 0.5.19: an app's kernel tool (libtimer.so in its lib folder) loses its execute bits while the
+                // app is off, and gets them back with tool-app on: the one write outside the stage, in tool-app only.
+                "TOOLF" -> if (a.function != TOOL_APP_FUNCTION || (a.value != "\"\$T\$f\"" && a.value != "\"\$T\$rf\"")) {
+                    p += "line ${a.line}: TOOLF=${a.value}"
+                }
                 "TRASH" -> if (a.function != PURGE_FUNCTION ||
                     !(v.startsWith("\$OLD_PARENT/oneos.trash-") || a.value == "\"\$OLDDIR\"" || self)
                 ) p += "line ${a.line}: TRASH=${a.value}"
@@ -633,7 +675,9 @@ object StageAudit {
                     val purge = c.function == PURGE_FUNCTION && args == listOf("-rf", "\"\$TRASH\"")
                     if (!purge) args.filter { it.startsWith("-") }.forEach { if (it != "-f") p += "line ${c.line}: rm $it" }
                 }
-                "pm" -> if (!(args.firstOrNull() == "path" && args.size == 2) && !(args == SELFUPDATE_PM && c.function == SELFUPDATE_FUNCTION)) {
+                "pm" -> if (!(args.firstOrNull() == "path" && args.size == 2) && !(args == SELFUPDATE_PM && c.function == SELFUPDATE_FUNCTION) &&
+                    !(args in TOOL_APP_PM && c.function == TOOL_APP_FUNCTION) &&
+                    !(args == BRING_SYSTEM_PM && c.function == BRING_SYSTEM_FUNCTION)) {
                     p += "line ${c.line}: pm ${args.joinToString(" ")}"
                 }
                 "am" -> if (args != SELFUPDATE_AM || c.function != SELFUPDATE_FUNCTION) p += "line ${c.line}: am ${args.joinToString(" ")}"
@@ -645,6 +689,7 @@ object StageAudit {
                 "exec" -> if (args.firstOrNull()?.endsWith("/system/bin/sh") != true && args.firstOrNull() != "@SH@") p += "line ${c.line}: exec ${args.firstOrNull()}"
                 "sed" -> if (args.any { it == "-i" || it.startsWith("-i") }) p += "line ${c.line}: sed -i"
                 "find" -> if (args != BRING_FIND) p += "line ${c.line}: find ${args.joinToString(" ")}"
+                "service" -> if (args != GUEST_FP_SERVICE || c.function != GUEST_FP_FUNCTION) p += "line ${c.line}: service ${args.joinToString(" ")}"
             }
             if (c.function == MIGRATE_FUNCTION && (n in WRITES || n in WRITE_HELPERS || n == "to_attic") &&
                 !(n == "mv" && args in MIGRATE_MOVES)
@@ -663,6 +708,8 @@ object StageAudit {
                 }
                 for (a in paths) {
                     if (bringCopy && a == "\"\$BFROM\"") continue
+                    if (n == "chmod" && a == "\"\$TOOLF\"" && c.function == TOOL_APP_FUNCTION) continue
+                    if (n == "rm" && a == "\"\$GFP\"" && c.function == GUEST_FP_FUNCTION) continue
                     if (!stagePath(a, c.function, loopVars)) p += "line ${c.line}: $n $a is not under the stage"
                 }
             }

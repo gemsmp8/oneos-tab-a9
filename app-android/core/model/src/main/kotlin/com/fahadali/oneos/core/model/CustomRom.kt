@@ -112,8 +112,8 @@ object CustomRomRule {
             )
         if (port) {
             return finding(
-                R_PORT, "Custom ROM: One UI from another tablet",
-                "This tablet says it is ${s.model.ifBlank { "?" }}, but its bootloader (${s.bootloader.ifBlank { "?" }})" +
+                R_PORT, "Custom ROM: One UI from another phone",
+                "This phone says it is ${s.model.ifBlank { "?" }}, but its bootloader (${s.bootloader.ifBlank { "?" }})" +
                     (if (s.vendorModel.isNotBlank()) " and vendor (${s.vendorModel})" else "") +
                     " say it is ${if (real.isNotEmpty()) "the SM-$real" else "another phone"}. OneOS runs on stock One UI " +
                     "only, so it does not switch or send reports here. If this is stock firmware, turn off any module " +
@@ -130,8 +130,8 @@ object CustomRomRule {
         }
         if (!oneUi && !samsungHardware && modelCode.isEmpty()) {
             return finding(
-                R_NOT_SAMSUNG, "Not a Samsung tablet",
-                "${s.model.ifBlank { "This phone" }} is not a Samsung tablet (bootloader '${s.bootloader.ifBlank { "?" }}'). " +
+                R_NOT_SAMSUNG, "Not a Samsung phone",
+                "${s.model.ifBlank { "This phone" }} is not a Samsung phone (bootloader '${s.bootloader.ifBlank { "?" }}'). " +
                     "OneOS runs next to stock One UI only, so it does not switch or send reports here.",
             )
         }

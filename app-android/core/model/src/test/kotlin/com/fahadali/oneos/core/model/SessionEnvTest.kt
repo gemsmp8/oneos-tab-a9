@@ -30,6 +30,8 @@ class SessionEnvTest {
             ONEOS_GUEST_SEC_IMS=0
             ONEOS_GUEST_EDM_STUB=0
             ONEOS_VERBOSE_BOOT=0
+            ONEOS_FULL_LOGS=1
+            ONEOS_SHARE_FILES=0
             ONEOS_RETURN_MODE=inplace
 
             """.trimIndent(),
@@ -59,6 +61,8 @@ class SessionEnvTest {
             ONEOS_GUEST_SEC_IMS=0
             ONEOS_GUEST_EDM_STUB=0
             ONEOS_VERBOSE_BOOT=0
+            ONEOS_FULL_LOGS=1
+            ONEOS_SHARE_FILES=0
             ONEOS_RETURN_MODE=inplace
 
             """.trimIndent(),
@@ -85,6 +89,18 @@ class SessionEnvTest {
     }
 
     @Test
+    fun galaxyTabsGetTheTabletForm() {
+        // 0.5.44: ColorOS for tablets needs oplus.hardware.type.tablet (guest_prepare.sh, form tablet).
+        for (p in Profiles.TABLETS) {
+            val v = SessionEnv.values(p)
+            assertEquals(p.id, "tablet", v["ONEOS_GUEST_FORM"])
+            assertEquals(SessionEnv.TABLET_FORM, v.filterKeys { it in SessionEnv.TABLET_FORM })
+            assertEquals(emptyList<String>(), SessionEnv.validate(SessionEnv.generate(p)))
+        }
+        assertEquals("phone", SessionEnv.values(Profiles.S_8750)["ONEOS_GUEST_FORM"])
+    }
+
+    @Test
     fun forbiddenKeysAreNeverEmitted() {
         for (p in Profiles.BUILT_IN.filter { it.enabled }) {
             val text = SessionEnv.generate(p)
@@ -108,7 +124,9 @@ class SessionEnvTest {
         assertFalse(allowed.containsKey("ONEOS_RETURN_KEYS"))
         assertFalse(allowed.getValue("ONEOS_RETURN_MODE").matches("reboot"))
         assertFalse(allowed.getValue("ONEOS_LOGCAT").matches("0"))
-        assertFalse(allowed.getValue("ONEOS_GUEST_FORM").matches("tablet"))
+        // 0.5.44: tablet is allowed for the Galaxy Tabs only (oneos_root.sh env_value checks the exact value per
+        // profile; a tablet form on the Find N6 fold put OPPO's pad grid off screen, run 29).
+        assertTrue(Profiles.STABLE.filter { it !in Profiles.TABLETS }.none { SessionEnv.values(it)["ONEOS_GUEST_FORM"] == "tablet" })
         assertFalse(allowed.getValue("ONEOS_SPLASH_COMPONENT").matches("com.wewaffles.onelineage/.SplashActivity"))
         assertTrue(SessionEnv.FORBIDDEN.keys.none { it in allowed })
     }
@@ -142,7 +160,7 @@ class SessionEnvTest {
         assertTrue(problems(good.removeSuffix("\n")).contains("must end with a newline"))
         assertTrue(problems(good.replace("\n", "\r\n")).isNotEmpty())
         assertTrue(problems("# comment\n$good").contains("line 1 is not KEY=VALUE"))
-        assertTrue(problems("$good\n").contains("line 20 is not KEY=VALUE"))
+        assertTrue(problems("$good\n").contains("line 22 is not KEY=VALUE"))
         assertTrue(problems(good.replace("ONEOS_APP=1", "export ONEOS_APP=1")).isNotEmpty())
         assertTrue(problems(good.replace("ONEOS_GUEST_FOLD=off", "ONEOS_GUEST_FOLD=\$(reboot)")).isNotEmpty())
         // A fold value in an S Ultra file: the profile decides the form.
@@ -193,12 +211,12 @@ class SessionEnvTest {
         // 0.4.38: the Find N6 global build's.
         // 0.4.67: OxygenOS 16 too (Google in the image, no gmssystem payload in its set).
         // 0.5.06: LineageOS 24 too (its Google apps are One UI's, added by guest_google.sh; none from a payload).
-        assertEquals(listOf(Images.FIND_N6, Images.FIND_X9U_IN, Images.FIND_X9U_IN_1105, Images.NOTHING_METROID, Images.OXYGEN16, Images.LINEAGE24), Images.ALL.filter { it.gmsHideable })
+        assertEquals(listOf(Images.FIND_N6, Images.FIND_X9U_IN_1105, Images.NOTHING_METROID, Images.OXYGEN16, Images.OXYGEN17_PAD, Images.LINEAGE24), Images.ALL.filter { it.gmsHideable })
         assertEquals(
-            listOf("ONEOS_GUEST_HIDE_GMS", "ONEOS_HEAT_CAP", "ONEOS_GUEST_SEC_IMS", "ONEOS_GUEST_EDM_STUB", "ONEOS_VERBOSE_BOOT", "ONEOS_RETURN_MODE"),
-            SessionEnv.ALLOWED.keys.toList().takeLast(6),
+            listOf("ONEOS_GUEST_HIDE_GMS", "ONEOS_HEAT_CAP", "ONEOS_GUEST_SEC_IMS", "ONEOS_GUEST_EDM_STUB", "ONEOS_VERBOSE_BOOT", "ONEOS_FULL_LOGS", "ONEOS_SHARE_FILES", "ONEOS_RETURN_MODE"),
+            SessionEnv.ALLOWED.keys.toList().takeLast(8),
         )
-        assertEquals("ONEOS_VERBOSE_BOOT", SessionEnv.ALLOWED.keys.toList().dropLast(1).last())
+        assertEquals("ONEOS_SHARE_FILES", SessionEnv.ALLOWED.keys.toList().dropLast(1).last())
         for (p in Profiles.BUILT_IN.filter { it.enabled }) {
             val text = SessionEnv.generate(p)
             assertTrue(p.id, text.lines().contains("${SessionEnv.SEC_IMS}=0"))
@@ -222,6 +240,32 @@ class SessionEnvTest {
             assertEquals(emptyList<String>(), SessionEnv.validate(text.replace("ONEOS_VERBOSE_BOOT=0", "ONEOS_VERBOSE_BOOT=1")))
             for (bad in listOf("2", "true", "", "1;reboot"))
                 assertTrue(SessionEnv.validate(text.replace("ONEOS_VERBOSE_BOOT=0", "ONEOS_VERBOSE_BOOT=$bad")).isNotEmpty())
+        }
+    }
+
+    @Test
+    fun fullLogsIsOnByDefaultAndStrictlyBoolean() {
+        for (profile in Profiles.BUILT_IN.filter { it.enabled }) {
+            val text = SessionEnv.generate(profile)
+            assertTrue(text.contains("ONEOS_FULL_LOGS=1\n"))
+            assertEquals(emptyList<String>(), SessionEnv.validate(text.replace("ONEOS_FULL_LOGS=1", "ONEOS_FULL_LOGS=0")))
+            assertEquals(emptyList<String>(), SessionEnv.validate(text))
+            for (bad in listOf("2", "true", "", "1;reboot"))
+                assertTrue(SessionEnv.validate(text.replace("ONEOS_FULL_LOGS=1", "ONEOS_FULL_LOGS=$bad")).isNotEmpty())
+            // ONEOS_LOGCAT stays locked to 1.
+            assertTrue(SessionEnv.validate(text.replace("ONEOS_LOGCAT=1", "ONEOS_LOGCAT=0")).isNotEmpty())
+        }
+    }
+
+    @Test
+    fun shareFilesIsOffByDefaultAndStrictlyBoolean() {
+        for (profile in Profiles.BUILT_IN.filter { it.enabled }) {
+            val text = SessionEnv.generate(profile)
+            assertTrue(text.contains("ONEOS_SHARE_FILES=0\n"))
+            assertEquals(emptyList<String>(), SessionEnv.validate(text))
+            assertEquals(emptyList<String>(), SessionEnv.validate(text.replace("ONEOS_SHARE_FILES=0", "ONEOS_SHARE_FILES=1")))
+            for (bad in listOf("2", "true", "", "1;reboot"))
+                assertTrue(SessionEnv.validate(text.replace("ONEOS_SHARE_FILES=0", "ONEOS_SHARE_FILES=$bad")).isNotEmpty())
         }
     }
 

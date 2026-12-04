@@ -1,83 +1,46 @@
-# OneOS for Galaxy Tab A9 (SM-X110, gta9wifi)
+# OneOS for Galaxy Tab A9 Wi-Fi (SM-X110)
 
-This repository is a port of [OneOS](https://github.com/fahadalijaved/OneOS) to the
-Samsung Galaxy Tab A9 Wi-Fi (model SM-X110, codename gta9wifi, chip MediaTek MT8781V/NA).
-It runs another Android system next to One UI on a rooted tablet and switches back to
-One UI. The Tab A9 profile, its root-script rows and the tablet wording in the app are
-what this port adds. Everything else comes from the projects in [CREDITS.md](CREDITS.md).
+This branch integrates upstream OneOS **0.5.60** with the existing Galaxy Tab A9 profile and OxygenOS 16 support. It prepares an isolated Android guest beside the stock Samsung One UI 8 / Android 16 installation; it does not replace or flash physical Android partitions.
 
-Nothing in this repository is a system image. You download the system yourself (see
-"Systems" below).
+## Guest image status
 
-## Requirements
+| Guest | Android / SDK | Tab A9 status |
+|---|---:|---|
+| One UI 9.5 Beta 2, OneOS_OneUI9.5b2_S26Ultra.img.gz | Android 17 / SDK 37 | Experimental boot attempt enabled only with the upstream oneui95-a16 compatibility package set on an SDK 36 host. The Tab A9 choice is explicitly untested; no SM-X110 boot result is claimed. |
+| OxygenOS 16, oxygenos16-cph2745 | Android 16 / SDK 36 | Existing Tab A9 profile retained. This branch does not require installing an OxygenOS-only APK. |
+| ColorOS 17 / Nothing OS 5 | Android 17 / SDK 37 | Not enabled for this profile: a Tab A9 and MediaTek-specific Android 16 compatibility set has not been established. |
 
-- Galaxy Tab A9 Wi-Fi, model SM-X110, on One UI 8 (Android 16, SDK 36). Other tablets are untested.
-- **Root is required.** OneOS uses root to prepare and switch systems. Root can be permanent
-  (KernelSU, Magisk or APatch installed on the tablet) or temporary (a boot-time root you
-  re-apply after each restart). OneOS only works while root is available.
-- USB debugging on, and the tablet plugged in while setup runs (setup takes about 15 minutes).
-- About 16-23 GB free on the tablet's data partition.
-- The tablet's security update should be current. Check it with:
+The One UI 9.5 Beta 2 image is recognized by its upstream metadata and is paired with the dedicated Android 16 set. That set supplies Android 17 framework modules absent from the SDK 36 host and uses guarded runtime framework compatibility. Root separately checks the host SDK and allowed image/profile pair. The host's MediaTek vendor HALs, kernel, and Mali driver remain in use; no Snapdragon or Exynos donor hardware binaries are selected for the Tab A9.
 
-  ```
-  adb shell getprop ro.build.version.security_patch
-  adb shell uname -r
-  ```
+## Build
 
-  Install the newest Samsung security update from Settings before you set up OneOS.
+GitHub Actions runs blocking model and root tests, builds the guest manager from the checked-in source, builds the full debug APK, and uploads the APK with a SHA-256 checksum. The APK enables the upstream Android 16 → Android 17 experimental path; the app offers it only when the runtime host SDK and compatibility gates match.
 
-## Install
+Do not treat a successful build as evidence of a successful One UI boot. GPU acceleration, SurfaceFlinger/HWC, Wi-Fi, Bluetooth, audio, brightness, rotation, and tablet-specific layout require on-device verification.
 
-1. Download `oneos-tab-a9-0.5.08.apk` from the [Releases](../../releases) page.
-2. Install it on the tablet (allow installs from your browser or file app).
-3. Open OneOS, read "Before you start", and follow the setup steps.
+## Install and prepare a boot attempt
 
-The release APK is a debug build signed with the standard debug key. It is not from the Play Store.
+1. Keep the stock Samsung One UI installation intact and make a backup of important user data.
+2. Download the OneOS APK and checksum from a successful Build Tab A9 OneOS workflow run. Verify the APK with the published SHA-256 value.
+3. Obtain the One UI 9.5 Beta 2 image separately from the official [OneOS image mirror](https://sourceforge.net/projects/oneos-mirror/files/images/). Proprietary images are not distributed here.
+4. Install the APK, grant the app KernelSU root access, and import the .img.gz through the app. Do not manually mount the image or flash it.
+5. Confirm the app identifies the device as SM-X110 / gta9wifi / MT8781V/NA, host SDK 36, image SDK 37, and package set oneui95-a16. Stop if any identity, SDK, package pin, space, root, battery, or lock-screen gate fails.
+6. Review the displayed experimental warning and recovery instructions before selecting Switch. A meaningful first test is a single boot attempt with logs exported from the app; do not set a guest PIN/password until lock-screen isolation is verified.
+7. If guest initialization fails or times out, use the app's return-to-host/recovery action. The Samsung host remains the recovery system. Share the exported OneOS boot/runtime log for compatibility work.
 
-## Systems
+The Beta 2 image is large (upstream metadata: about 7.92 GB compressed and 14.28 GB extracted). Check the app's calculated free-space requirement before importing; do not rely on the compressed file size alone.
 
-OneOS does not include a system image. The Tab A9 profile uses OxygenOS 16 (`oxygenos16-cph2745`).
-Download the `.img.gz` yourself from the OneOS mirror
-(https://sourceforge.net/projects/oneos-mirror/files/images/) and pick it in OneOS.
-OneOS accepts only `.img.gz` files.
+## Recovery and removal
 
-## Known issues
+If the guest does not start, wait for the timeout/automatic cleanup, then select **Return to Samsung One UI** in OneOS. If the app is unresponsive, rebooting the tablet returns to the unchanged host; do not erase guest directories manually while a session is active. To remove an imported guest, stop it first and use the app's guest removal action, which is scoped to OneOS-managed files.
 
-- **Scaling:** some UIs do not scale correctly on the tablet's screen. Text or icons may look
-  too large or too small in some systems. This is not fixed yet.
-- Calls and texts do not work in the guest system (no inbound SMS, no voice calls).
-- ADB is not available inside the guest system.
-- The guest's loading screen can appear off-centre.
+## Changelog
 
-## Support
+- Integrated upstream OneOS 0.5.60 runtime, profiles, guest scripts, compatibility gates, package manifests, and MediaTek support.
+- Added the Tab A9 to the Android 16-host / One UI 9.5 Beta 2 experimental pairing with the upstream oneui95-a16 set.
+- Preserved the existing OxygenOS 16 choice and root mapping.
+- Added Tab A9-specific tests and updated CI to build the full app and current guest manager.
 
-**The author will not fix issues posted here.** Do not open a bug and wait for a fix from me.
+## Compatibility reporting
 
-If something breaks, use an AI coding agent (Claude Code, Codex, Cursor or similar) on your
-own computer:
-
-1. Clone this repository.
-2. Describe the problem to the agent, with the error text and any logs from the tablet.
-3. Let the agent make the change and test it.
-
-Issues posted here may be closed without a reply.
-
-## Build from source
-
-The Android project is in `app-android/`. Build the full edition:
-
-```
-cd app-android
-./gradlew :app:assembleFullDebug
-```
-
-Builds need the Android SDK and a GitHub Packages token for the `gpr` repository, set in
-`~/.gradle/gradle.properties` as `gpr.usr` and `gpr.key`. The token is never stored in this repository.
-
-`scripts/` and `switcher/` hold the root scripts, overlays and patches that the app installs
-on the tablet.
-
-## Credits and licenses
-
-See [CREDITS.md](CREDITS.md) for every project this port depends on and what each one gave.
-Bundled third-party files keep their own licenses (see `app-android/app/src/full/assets/guest-runtime/`).
+CI tests cover source/model rules and root-script behavior. They do not prove a physical One UI 9.5 boot, hardware acceleration, or individual device features. Those statuses remain unverified until tested on an SM-X110.

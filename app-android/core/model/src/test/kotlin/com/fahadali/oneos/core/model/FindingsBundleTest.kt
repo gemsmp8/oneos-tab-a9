@@ -183,7 +183,7 @@ class FindingsBundleTest {
         assertEquals(Level.WARN, second.report.find("installd-unknown")?.level)
         assertEquals(Level.INFO, second.report.find("probe-run-incomplete")?.level)
         assertFalse(File(second.folder, "installd/table.txt").exists())
-        assertTrue(second.summary.contains("not derived on the tablet"))
+        assertTrue(second.summary.contains("not derived on the phone"))
     }
 
     /** The bundle's root finding names the app that ran the tests (OneOS Probe has its own root grant). */

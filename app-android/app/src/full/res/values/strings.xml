@@ -10,14 +10,14 @@
     <string name="before_backup_summary">Back up your accounts and data first: Samsung Cloud, Google, Smart Switch.</string>
     <string name="before_lock_title">Remove the screen lock</string>
     <string name="before_apps_title">Apps you run inside the other system</string>
-    <string name="before_tested_title">Tested on one tablet</string>
+    <string name="before_tested_title">Tested on one phone</string>
     <string name="before_ack">I have backed up and removed my screen lock</string>
 
     <!-- Home (the redesign: one status, one button). No system is named here:
          %1$s is the image table's name (StringsNeutralTest). -->
     <string name="home_subtitle">Another system next to One UI</string>
     <string name="home_about_title">About OneOS</string>
-    <string name="home_checking">Checking your tablet…</string>
+    <string name="home_checking">Checking your phone…</string>
     <string name="home_choose">Choose a system</string>
     <string name="home_system_ready">%1$s is ready</string>
     <string name="home_system_row">Android %1$s · your apps and data are kept</string>
@@ -26,7 +26,7 @@
     <string name="home_setting_up_start">Setting up %1$s</string>
     <string name="home_eta">About %1$d min left</string>
     <string name="home_eta_wait">Estimating time…</string>
-    <string name="home_setup_keep_open">Keep OneOS open and your tablet plugged in.</string>
+    <string name="home_setup_keep_open">Keep OneOS open and your phone plugged in.</string>
     <string name="home_switching">Getting %1$s ready…</string>
     <string name="home_closing">One UI is closing…</string>
     <string name="home_restoring">Restoring One UI\'s settings…</string>
@@ -48,14 +48,14 @@
     <string name="image_size_unknown">Size unknown</string>
     <string name="image_stop_summary">Stops the check. Nothing is kept.</string>
     <string name="image_forget_title">Forget this file</string>
-    <string name="image_look_title">Look for a system on this tablet</string>
+    <string name="image_look_title">Look for a system on this phone</string>
     <string name="image_look_again">Look again</string>
     <string name="image_looking">Looking…</string>
     <string name="image_on_phone_chosen_summary">Pick a downloaded file above to use that instead.</string>
 
     <!-- Repair or start fresh: the texts that did not change (the rest: strings_advanced.xml) -->
     <string name="prepare_cat_checks">Checks</string>
-    <string name="prepare_check_title">Check your tablet</string>
+    <string name="prepare_check_title">Check your phone</string>
     <string name="prepare_check_again">Check again</string>
     <string name="prepare_checking">Checking…</string>
     <string name="prepare_check_dialog_title">Check as root?</string>
@@ -99,7 +99,7 @@
 
     <!-- Switch confirm (the redesign, step 4): a dialog from Home. -->
     <string name="confirm_switch_title">Switch to %1$s?</string>
-    <string name="confirm_switch_msg">One UI closes and %1$s starts in about a minute. Nothing is erased.</string>
+    <string name="confirm_switch_msg">One UI closes and %1$s starts in about a minute. Your One UI apps and files stay as they are.</string>
     <string name="confirm_back_title">To come back</string>
     <string name="confirm_back_app">Tap Back to One UI in %1$s</string>
     <string name="confirm_back_keys">Hold Volume Up + Volume Down for 3 seconds</string>
@@ -107,16 +107,16 @@
     <string name="confirm_back_stuck">Stuck on the logo? Hold Power + Volume Down</string>
     <string name="confirm_calls_2g">Calls in %1$s use 2G or 3G.</string>
     <string name="confirm_gms_hidden">Google apps are hidden this time.</string>
-    <string name="confirm_heat_cap_off">Cool down when hot is off: the tablet can get very hot (Settings).</string>
+    <string name="confirm_heat_cap_off">Cool down when hot is off: the phone can get very hot (Settings).</string>
     <string name="confirm_sec_ims">One UI\'s calling service (VoLTE) is used in %1$s for calls and texts (Settings).</string>
     <string name="confirm_edm_stub">Camera without the Knox wait is off (Settings): most camera apps in %1$s will time out opening the camera.</string>
-    <string name="confirm_setup_wizard">On a new setup, %1$s starts with its own setup screens: skip signing in to Google, and skip the screen lock, fingerprint and face (the tablet\'s lock stays One UI\'s).</string>
+    <string name="confirm_setup_wizard">On a new setup, %1$s starts with its own setup screens: skip signing in to Google, and skip the screen lock, fingerprint and face (the phone\'s lock stays One UI\'s).</string>
     <string name="confirm_switch_go">Switch</string>
     <string name="confirm_refused_tail">Nothing changed. One UI keeps running.</string>
     <string name="confirm_setup_title">Set up %1$s?</string>
-    <string name="confirm_setup_file">Uses the file you downloaded and takes about 15 minutes. Your apps and data in %1$s stay. Keep OneOS open and your tablet plugged in.</string>
+    <string name="confirm_setup_file">Uses the file you downloaded and takes about 15 minutes. Your apps and data in %1$s stay. Keep OneOS open and your phone plugged in.</string>
     <string name="confirm_setup_go">Set up</string>
-    <string name="confirm_new_setup_msg">Uses about %1$s and takes about 15 minutes. Keep OneOS open and your tablet plugged in. One UI keeps working meanwhile.</string>
+    <string name="confirm_new_setup_msg">Uses about %1$s and takes about 15 minutes. Keep OneOS open and your phone plugged in. One UI keeps working meanwhile.</string>
     <string name="confirm_setup_keep_data">Your %1$s apps and data are kept.</string>
     <string name="confirm_setup_aside">Your %1$s apps and data are kept as an old copy. You can delete it later in Settings › Free up space.</string>
     <string name="confirm_setup_aside_unknown">What is set up now is kept as an old copy. You can delete it later in Settings › Free up space.</string>

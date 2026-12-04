@@ -294,7 +294,7 @@ class DeviceReportFragment : PreferenceFragmentCompat() {
         return when (r.verdict) {
             Verdict.COMPATIBLE -> "Nothing found that stops OneOS on this phone. ${CompatEvaluator.TESTED_SCOPE}"
             Verdict.WARNING -> "Read the $warns warning${plural(warns)} below. ${getString(R.string.report_warning_next)}"
-            Verdict.NOT_SUPPORTED -> "OneOS can't run on this tablet: $blocks blocking finding${plural(blocks)} below."
+            Verdict.NOT_SUPPORTED -> "OneOS can't run on this phone: $blocks blocking finding${plural(blocks)} below."
         }
     }
 

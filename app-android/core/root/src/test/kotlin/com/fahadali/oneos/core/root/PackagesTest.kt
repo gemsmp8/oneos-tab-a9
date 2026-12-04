@@ -35,8 +35,8 @@ class PackagesTest {
             assertEquals(s.id, emptyList<String>(), s.checkGuards(guards.readText(), list))
         }
         // Never mixed: the N6 guards do not vouch for the X9U jars.
-        val x9u = PackageSets.X9U_IN_SULTRA
-        assertTrue(x9u.checkGuards(File(dir, "n6-f8u.guards.txt").readText(), File(dir, "x9u-in-sultra.sha256").readText()).isNotEmpty())
+        val x9u = PackageSets.X9U_IN_1105_SULTRA
+        assertTrue(x9u.checkGuards(File(dir, "n6-f8u.guards.txt").readText(), File(dir, "x9u-in-1105-sultra.sha256").readText()).isNotEmpty())
     }
 
     private val build: String get() = File(Shipped.appAssets, "../../../build.gradle.kts").readText()
@@ -48,7 +48,10 @@ class PackagesTest {
     @Test
     fun buildPacksEachSetFromItsFolder() {
         val rows = Regex("""^\s+"([a-z0-9-]+)" to \(File\(repoRoot, "([^"]+)"\) to listOf\(([^)]*)\)\),?$""", RegexOption.MULTILINE)
-            .findAll(build).associate { m -> m.groupValues[1] to (m.groupValues[2] to Regex(""""([^"]+)"""").findAll(m.groupValues[3]).map { it.groupValues[1] }.toList()) }
+            .findAll(build).associate { m -> m.groupValues[1] to (m.groupValues[2] to Regex(""""([^"]+)"""").findAll(m.groupValues[3]).map { it.groupValues[1] }.toList()) } +
+            // testing-only sets the build adds under a flag: put("<id>", File(repoRoot, "<dir>") to listOf(...))
+            Regex("""put\("([a-z0-9-]+)", File\(repoRoot, "([^"]+)"\) to listOf\(([^)]*)\)\)""")
+                .findAll(build).associate { m -> m.groupValues[1] to (m.groupValues[2] to Regex(""""([^"]+)"""").findAll(m.groupValues[3]).map { it.groupValues[1] }.toList()) }
         assertEquals(PackageSets.ALL.map { it.id }, rows.keys.toList())
         for (s in PackageSets.ALL) {
             val (dir, left) = rows.getValue(s.id)

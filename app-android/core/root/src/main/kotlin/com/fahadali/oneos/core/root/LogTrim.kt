@@ -118,7 +118,7 @@ object LogTrim {
             }
             val windows = windows(auto, newest) ?: return false
             out.delete()
-            val note = StringBuilder("Short log: the capture/ files keep only the lines in these windows (tablet time); every other file is whole.\n")
+            val note = StringBuilder("Short log: the capture/ files keep only the lines in these windows (phone time); every other file is whole.\n")
             windows.forEach { note.append("  ${it.from} to ${it.to}\n") }
             ZipOutputStream(out.outputStream().buffered(1 shl 16)).use { zo ->
                 val top = entries.first().name.substringBefore('/')

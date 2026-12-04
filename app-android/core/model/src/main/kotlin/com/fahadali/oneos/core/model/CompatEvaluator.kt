@@ -1,7 +1,7 @@
 package com.fahadali.oneos.core.model
 
 /**
- * The device report ("Check this tablet") from the facts an app can read
+ * The device report ("Check this phone") from the facts an app can read
  * without root. Rules follow docs/app/DESIGN.md section 4.5 and
  * compat-safety-logs.md section 1.9 (worst finding wins). It is advisory:
  * what only refuses at switch time is a WARN here and a BLOCK in
@@ -32,6 +32,9 @@ object CompatEvaluator {
     }
     const val ID_ANDROID_DIFFERS = "android-version-differs"
     const val ID_ANDROID_MATCHES = "sdk-package"
+
+    /** Tester build only ([Experimental.a17OnA16]): One UI 9.5 offered next to One UI 8. */
+    const val ID_ANDROID_EXPERIMENTAL = "android-a17-on-a16"
     const val ID_PROFILE_DISABLED = "profile-disabled"
     const val ID_NO_PROFILE = "no-profile"
     const val ID_CARRIER = "carrier-volte"
@@ -54,6 +57,7 @@ object CompatEvaluator {
         images: List<ImageRef> = Images.ALL,
         sets: List<PackageSet> = PackageSets.ALL,
         app: String = "OneOS",
+        a17OnA16: Boolean = Experimental.a17OnA16,
     ): CompatReport {
         val out = mutableListOf<Finding>()
         val family = f.family
@@ -62,15 +66,17 @@ object CompatEvaluator {
         // phone's Android version (0.4.85: a One UI 8.5 phone was measured against an Android 17 image
         // it cannot run), else its first; Prepare and Switch use the image actually picked or staged.
         val offered = profile?.choices.orEmpty().mapNotNull { c -> Images.byId(c.imageId, images)?.let { c to it } }
-        val choice = offered.firstOrNull { it.second.sdk == f.sdk }?.first ?: profile?.choices?.firstOrNull()
+        val choice = offered.firstOrNull { it.second.sdk == f.sdk }?.first
+            ?: offered.firstOrNull { Experimental.a17OnA16Pair(f.sdk, it.second, a17OnA16, it.first.packageSetId) }?.first // tester build
+            ?: profile?.choices?.firstOrNull()
         val image = choice?.let { Images.byId(it.imageId, images) }
         val set = choice?.let { PackageSets.byId(it.packageSetId, sets) }
 
         // Brand, ABI, model scope (G11 and the owner's target list).
         if (!f.isSamsung) {
             out += Finding(
-                "not-samsung", Level.BLOCK, "Not a Samsung tablet",
-                "OneOS runs next to One UI, so it needs a Samsung tablet " +
+                "not-samsung", Level.BLOCK, "Not a Samsung phone",
+                "OneOS runs next to One UI, so it needs a Samsung phone " +
                     "(brand '${f.brand}', maker '${f.manufacturer}').",
             )
         }
@@ -79,7 +85,7 @@ object CompatEvaluator {
         if ("arm64-v8a" !in f.abis64) {
             out += Finding(
                 "not-arm64", Level.BLOCK, "No 64-bit ARM support",
-                "OS packages are arm64-v8a only; this tablet reports " +
+                "OS packages are arm64-v8a only; this phone reports " +
                     "'${f.abis64.joinToString().ifEmpty { "none" }}'.",
             )
         }
@@ -100,7 +106,7 @@ object CompatEvaluator {
                 "${profile.label} (${profile.ids}) has a profile, but this build does not switch on it.",
             )
             profile != null && profile.testedWithAnyImage -> out += Finding(
-                "tested-model", Level.OK, "Tested tablet",
+                "tested-model", Level.OK, "Tested phone",
                 "Has run on the ${profile.label}: " +
                     profile.choices.filter { it.tested }.joinToString("; ") { c -> Images.byId(c.imageId, images)?.nameWithVariant ?: c.imageId } + ".",
             )
@@ -133,18 +139,34 @@ object CompatEvaluator {
             )
             // 0.4.17: an Exynos phone with its own profile (Galaxy S26+ Exynos, Z
             // Flip7, from 0.4.29 the A57) is a first run, not a block; any other stays blocked.
-            SocVendor.EXYNOS -> out += if (profile != null) Finding(
+            // 0.5.28: one whose profile has run a system (a session report) is no longer a first run.
+            SocVendor.EXYNOS -> out += if (profile != null && profile.testedWithAnyImage) Finding(
+                "soc-exynos", Level.OK, "Exynos",
+                "${f.soc.display}. OneOS has run on the ${profile.label}.",
+            ) else if (profile != null) Finding(
                 "soc-exynos", Level.WARN, "Exynos: first runs",
-                "${f.soc.display}. Exynos tablets have had only a few test sessions so far; the ${profile.label} profile " +
-                    "is for its first sessions.",
+                "${f.soc.display}. The ${profile.label} profile has had no session report yet; " +
+                    "other Exynos Galaxy phones run OneOS.",
             ) else Finding(
                 "soc-exynos", Level.BLOCK, "Exynos is not supported yet",
                 "${f.soc.display}. Only the Snapdragon display path is known; Exynos stays " +
                     "blocked until an Exynos profile exists.",
             )
-            SocVendor.MEDIATEK, SocVendor.UNKNOWN -> out += Finding(
+            // 0.5.28: MediaTek Galaxy A phones (A07, A15, A16 4G, A17) have profiles and run.
+            SocVendor.MEDIATEK -> out += if (profile != null && profile.testedWithAnyImage) Finding(
+                "soc-mediatek", Level.OK, "MediaTek",
+                "${f.soc.display}. OneOS has run on the ${profile.label}.",
+            ) else if (profile != null) Finding(
+                "soc-mediatek", Level.WARN, "MediaTek: first runs",
+                "${f.soc.display}. The ${profile.label} profile has had no session report yet; " +
+                    "other MediaTek Galaxy A phones run OneOS.",
+            ) else Finding(
                 "soc-unknown", Level.WARN, "Chip not recognised",
-                "${f.soc.display}. Only Snapdragon has been tested.",
+                "${f.soc.display}. OneOS runs on Snapdragon and on the MediaTek and Exynos phones it has a profile for.",
+            )
+            SocVendor.UNKNOWN -> out += Finding(
+                "soc-unknown", Level.WARN, "Chip not recognised",
+                "${f.soc.display}. OneOS runs on Snapdragon and on the MediaTek and Exynos phones it has a profile for.",
             )
         }
 
@@ -169,7 +191,9 @@ object CompatEvaluator {
             }
         } else if (oneUi.raw !in Profiles.ONE_UI_SEEN &&
             // One UI 8.0 and 8.5 are known where the phone has an Android 16 system (0.4.85).
-            !(oneUi.raw in Profiles.ONE_UI_SEEN_A16 && offered.any { it.second.sdk == f.sdk })
+            !(oneUi.raw in Profiles.ONE_UI_SEEN_A16 && offered.any { it.second.sdk == f.sdk }) &&
+            // Tester build: One UI 8.0/8.5 under its One UI 9.5 (the Android version finding below says so).
+            !(oneUi.raw in Profiles.ONE_UI_SEEN_A16 && Experimental.a17OnA16Offered(f.sdk, profile, a17OnA16, images))
         ) {
             val seen = Profiles.ONE_UI_SEEN.sorted().mapNotNull { OneUiVersion.parse(it.toString()) }
             out += Finding(
@@ -184,15 +208,23 @@ object CompatEvaluator {
         // Galaxy A56 on One UI 8.5 read "Packages for Android SDK 36" with no system it can use).
         val candidates = offered.map { it.second }.ifEmpty { images }
         val matching = candidates.filter { it.sdk == f.sdk }
-        if (matching.isEmpty()) {
+        if (matching.isEmpty() && Experimental.a17OnA16Offered(f.sdk, profile, a17OnA16, images)) {
+            // One UI 9.5 (and on the S22s ColorOS 17), Android 17, next to this phone's One UI 8 (Android 16): stable
+            // from 0.5.57 (owner: "bring COS and OneUI 9.5 to S22 series and others on OneUI 8/8.5 to ... Stable").
+            out += Finding(
+                ID_ANDROID_EXPERIMENTAL, Level.OK, "Systems for Android ${AndroidRelease.name(f.sdk)}",
+                "This phone runs Android ${f.androidRelease.ifEmpty { AndroidRelease.name(f.sdk) }} (SDK ${f.sdk}); its " +
+                    "Android 17 systems carry OneOS files made for One UI 8. The phone's other systems need One UI's own Android version.",
+            )
+        } else if (matching.isEmpty()) {
             val sdks = candidates.map { it.sdk }.distinct().sorted()
             val releases = sdks.joinToString(", ") { AndroidRelease.name(it) }
-            val have = "This tablet runs Android ${f.androidRelease.ifEmpty { AndroidRelease.name(f.sdk) }} (SDK ${f.sdk}); "
+            val have = "This phone runs Android ${f.androidRelease.ifEmpty { AndroidRelease.name(f.sdk) }} (SDK ${f.sdk}); "
             val shared = "A guest OS shares One UI's system services, so it must have the same Android version. "
             out += if (profile != null && offered.isNotEmpty() && f.sdk < sdks.first()) {
                 Finding(
                     ID_ANDROID_DIFFERS, Level.WARN,
-                    "The systems for this tablet need Android $releases: update One UI first",
+                    "The systems for this phone need Android $releases: update One UI first",
                     have + "the systems for the ${profile.label} are Android $releases (SDK ${sdks.joinToString()}). " +
                         shared + "Update One UI, then check again.",
                 )
@@ -201,7 +233,7 @@ object CompatEvaluator {
                     ID_ANDROID_DIFFERS, Level.WARN,
                     "Android version differs from the OneOS images ($releases); switching may not work",
                     have + "the OneOS images are Android $releases (SDK ${sdks.joinToString()}). " + shared +
-                        "Switching will refuse this tablet until there is an image for its Android version.",
+                        "Switching will refuse this phone until there is an image for its Android version.",
                 )
             }
         } else {

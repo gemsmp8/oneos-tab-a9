@@ -7,6 +7,7 @@ import android.os.Process
 import android.os.SystemClock
 import com.fahadali.oneos.core.model.ImageFileCheck
 import com.fahadali.oneos.core.root.HomeSnapshot
+import com.fahadali.oneos.report.UsageCheckIn
 
 /**
  * Build 2's small state, in the app-private SharedPreferences `oneos`
@@ -22,9 +23,10 @@ import com.fahadali.oneos.core.root.HomeSnapshot
 object SessionPrefs {
     private const val PREFS = "oneos"
 
-    private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    internal fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    enum class Source { GZ, ON_PHONE }
+    /** DOWNLOAD (0.5.57): the .img.gz is downloaded in the app by setup's first step ([ImageFetcher]); then GZ. */
+    enum class Source { GZ, ON_PHONE, DOWNLOAD }
 
     data class PickedImage(
         val uri: Uri,
@@ -227,6 +229,30 @@ object SessionPrefs {
      */
     fun verboseBoot(ctx: Context): Boolean = p(ctx).getBoolean("verbose_boot", false)
     fun setVerboseBoot(ctx: Context, enabled: Boolean) { p(ctx).edit().putBoolean("verbose_boot", enabled).apply() }
+
+    /** Full session logs (Settings / Advanced), `ONEOS_FULL_LOGS` for every launch: off by default since 0.5.15; off skips the whole logcat capture. */
+    // 0.5.15: off by default (owner 2026-11-15, "default should be off"): the capture (logd + logcat, about a
+    // third of a core all session) showed in every heat report (S25 FE, S24 FE, A36). Testers turn it on.
+    fun fullLogs(ctx: Context): Boolean = p(ctx).getBoolean("full_logs", false)
+    fun setFullLogs(ctx: Context, enabled: Boolean) { p(ctx).edit().putBoolean("full_logs", enabled).apply() }
+
+    /** Anonymous usage count (Settings / Advanced): on by default; off never sends the daily check-in. Kept by [UsageCheckIn]. */
+    fun usageCount(ctx: Context): Boolean = UsageCheckIn.enabled(ctx)
+    fun setUsageCount(ctx: Context, enabled: Boolean) = UsageCheckIn.setEnabled(ctx, enabled)
+
+    /** Share my files (Settings / Advanced), `ONEOS_SHARE_FILES` for every launch: off by default; on shows One UI's DCIM, Pictures, Download, Documents, Movies and Music in the other system. */
+    fun shareFiles(ctx: Context): Boolean = p(ctx).getBoolean("share_files", false)
+    fun setShareFiles(ctx: Context, enabled: Boolean) { p(ctx).edit().putBoolean("share_files", enabled).apply() }
+
+    /**
+     * Interface style (Settings): [UI_CLASSIC] (default) or [UI_NEW], the New look by wr3cckl3ss (the systems
+     * drum, the setup timeline, the system page grid and the restyled cards). Each screen reads it when it opens.
+     */
+    const val UI_CLASSIC = "classic"
+    const val UI_NEW = "new"
+    fun uiStyle(ctx: Context): String = p(ctx).getString("ui_style", UI_CLASSIC).takeIf { it == UI_NEW } ?: UI_CLASSIC
+    fun setUiStyle(ctx: Context, style: String) { p(ctx).edit().putString("ui_style", if (style == UI_NEW) UI_NEW else UI_CLASSIC).apply() }
+    fun newLook(ctx: Context): Boolean = uiStyle(ctx) == UI_NEW
 
     fun heatCap(ctx: Context): Boolean = p(ctx).getBoolean("heat_cap", true)
 

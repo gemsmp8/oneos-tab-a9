@@ -40,14 +40,14 @@ object ScreenLockRule {
         true -> if (allowed) Finding(
             ID_GATE, Level.WARN, "Switching with a screen lock set",
             "A PIN, pattern, password, fingerprint or face lock is on, and you turned this on in Advanced. " +
-                "Your One UI data is encrypted behind that lock: if a session leaves the tablet unable to " +
+                "Your One UI data is encrypted behind that lock: if a session leaves the phone unable to " +
                 "accept it, the way back is a factory reset, which erases the phone. That has happened to a " +
                 "tester. Turn the switch off in Advanced to go back to removing the lock first.",
             R_SET_ALLOWED,
         ) else Finding(
             ID_GATE, Level.BLOCK, "Remove the screen lock to switch",
-            "A PIN, pattern, password, fingerprint or face lock is on. If the tablet boot-loops, a locked " +
-                "tablet may not get into Download Mode to recover. Set Screen lock type to None or Swipe in " +
+            "A PIN, pattern, password, fingerprint or face lock is on. If the phone boot-loops, a locked " +
+                "phone may not get into Download Mode to recover. Set Screen lock type to None or Swipe in " +
                 "Settings, then come back. Advanced has a switch to do it anyway, at your own risk.",
             R_SET,
         )
@@ -65,13 +65,13 @@ object ScreenLockRule {
         true -> Finding(
             ID_SET, Level.WARN, "Screen lock is set - remove it before switching",
             "A PIN, pattern, password, fingerprint or face lock is on. If something goes wrong and " +
-                "the tablet boot-loops, a locked tablet may not get into Download Mode to recover. " +
+                "the phone boot-loops, a locked phone may not get into Download Mode to recover. " +
                 "Set Screen lock type to None or Swipe in Settings. Switching will not start while a lock is set.",
             R_SET,
         )
         false -> Finding(
             ID_OFF, Level.OK, "No screen lock",
-            "Keep it off while you use OneOS, so Download Mode stays reachable if the tablet boot-loops.",
+            "Keep it off while you use OneOS, so Download Mode stays reachable if the phone boot-loops.",
         )
         null -> Finding(
             ID_UNKNOWN, Level.WARN, "Screen lock not checked",

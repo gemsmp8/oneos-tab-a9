@@ -44,16 +44,16 @@ class GatesTest {
     fun s26UltraSwitchNeedsTheCarrierTick() {
         val r = eval(GatePhase.SWITCH, input(Bundles.S26U))
         assertEquals(Profiles.S_ULTRA_8850, r.profile)
-        assertEquals(Images.FIND_X9U_IN, r.image)
-        assertEquals(PackageSets.X9U_IN_SULTRA, r.set)
+        assertEquals(Images.FIND_X9U_IN_1105, r.image)
+        assertEquals(PackageSets.X9U_IN_1105_SULTRA, r.set)
         assertFalse(r.blocked)
         // The Find X9 Ultra build is tested on it since 0.4.7: only the carrier tick.
         assertEquals(listOf(SwitchGates.ID_CARRIER), r.toTick.map { it.id })
-        // The ticks name the system: the phone takes two ColorOS 17 builds (the November update), so the variant shows.
-        val system = Images.systemName(Images.FIND_X9U_IN, Profiles.S_ULTRA_8850)
-        assertEquals("ColorOS 17 · global build", system)
+        // The ticks name the system: the phone takes one ColorOS 17 build (the November update since 0.5.10), so no variant shows.
+        val system = Images.systemName(Images.FIND_X9U_IN_1105, Profiles.S_ULTRA_8850)
+        assertEquals("ColorOS 17", system)
         assertEquals(CarrierRules.noCallsAck(system), r.find(SwitchGates.ID_CARRIER)!!.ack)
-        assertEquals("I understand tablet calls, including emergency calls, won't work in $system", r.find(SwitchGates.ID_CARRIER)!!.ack)
+        assertEquals("I understand phone calls, including emergency calls, won't work in $system", r.find(SwitchGates.ID_CARRIER)!!.ack)
         assertNull(r.find(SwitchGates.ID_PROFILE)!!.ack)
 
         val keys = r.toTick.mapNotNull { it.tickKey }.toSet()
@@ -103,8 +103,8 @@ class GatesTest {
     fun galaxyS25SwitchNeedsItsTicks() {
         val r = eval(GatePhase.SWITCH, input(Bundles.S25))
         assertEquals(Profiles.S_8750, r.profile)
-        assertEquals(Images.FIND_X9U_IN, r.image)
-        assertEquals(PackageSets.X9U_IN_SULTRA, r.set)
+        assertEquals(Images.FIND_X9U_IN_1105, r.image)
+        assertEquals(PackageSets.X9U_IN_1105_SULTRA, r.set)
         assertFalse(r.blocked)
         assertTrue(r.toTick.isEmpty())
         assertEquals(Level.OK, r.level(SwitchGates.ID_PROFILE))
@@ -117,7 +117,7 @@ class GatesTest {
         // A stage prepared for the S25 Ultra is not this phone's.
         val other = eval(GatePhase.SWITCH, input(Bundles.S25).copy(stage = stage(Profiles.S_ULTRA_8750)))
         assertEquals(Level.BLOCK, other.level(SwitchGates.ID_IMAGE))
-        assertEquals("Prepared for another tablet or image", other.find(SwitchGates.ID_IMAGE)!!.finding.title)
+        assertEquals("Prepared for another phone or image", other.find(SwitchGates.ID_IMAGE)!!.finding.title)
     }
 
     @Test
@@ -238,7 +238,7 @@ class GatesTest {
         assertEquals(Level.OK, older.level(SwitchGates.ID_INSTALLD))
         val plain = Plain.of(android, null, Profiles.A56, PlainFacts(phoneAndroid = "16"))
         assertEquals("Update One UI first", plain.title)
-        assertEquals("The systems for your Galaxy A56 need Android 17. Your tablet has Android 16: update One UI, then open OneOS again.", plain.line)
+        assertEquals("The systems for your Galaxy A56 need Android 17. Your phone has Android 16: update One UI, then open OneOS again.", plain.line)
         assertEquals(FixAction.NONE, plain.action)
         assertEquals("The systems for your Galaxy A56 need Android 17: update One UI, then open OneOS again.", Plain.of(android, null, Profiles.A56).line)
         // The longest phone name keeps the line within its limit.
@@ -319,10 +319,10 @@ class GatesTest {
         assertEquals(Level.OK, eval(GatePhase.SWITCH, i).level(SwitchGates.ID_IMAGE))
         for (bad in listOf(
             stage(p, image = Images.ID_FIND_N6),
-            stage(p).copy(marker = StageMarker(4, Profiles.ID_F8U, Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, 1)),
+            stage(p).copy(marker = StageMarker(4, Profiles.ID_F8U, Images.ID_FIND_X9U_IN_1105, PackageSets.ID_X9U_IN_1105_SULTRA, 1)),
             stage(p).copy(marker = null),
             stage(p, verified = false),
-            stage(p).copy(marker = StageMarker(3, p.id, Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, 1)),
+            stage(p).copy(marker = StageMarker(3, p.id, Images.ID_FIND_X9U_IN_1105, PackageSets.ID_X9U_IN_1105_SULTRA, 1)),
         )) {
             assertEquals("$bad", Level.BLOCK, eval(GatePhase.SWITCH, i.copy(stage = bad)).level(SwitchGates.ID_IMAGE))
         }
@@ -332,7 +332,7 @@ class GatesTest {
             Level.OK,
             eval(
                 GatePhase.SWITCH,
-                i.copy(appVersionCode = null, stage = stage(p).copy(marker = StageMarker(3, p.id, Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, 1))),
+                i.copy(appVersionCode = null, stage = stage(p).copy(marker = StageMarker(3, p.id, Images.ID_FIND_X9U_IN_1105, PackageSets.ID_X9U_IN_1105_SULTRA, 1))),
             ).level(SwitchGates.ID_IMAGE),
         )
     }
@@ -344,9 +344,9 @@ class GatesTest {
         val n6 = Images.FIND_N6
         val wrong = eval(GatePhase.PREPARE, i.copy(imageFile = ImageFileCheck(n6.gzName, n6.gzBytes, n6.gzSha256, n6.gzBytes)))
         assertEquals(Level.BLOCK, wrong.level(SwitchGates.ID_IMAGE))
-        assertEquals("Wrong image for this tablet", wrong.find(SwitchGates.ID_IMAGE)!!.finding.title)
+        assertEquals("Wrong image for this phone", wrong.find(SwitchGates.ID_IMAGE)!!.finding.title)
         assertEquals(Level.BLOCK, eval(GatePhase.PREPARE, i.copy(imageFile = null)).level(SwitchGates.ID_IMAGE))
-        val x9u = Images.FIND_X9U_IN
+        val x9u = Images.FIND_X9U_IN_1105
         assertEquals(Level.BLOCK, eval(GatePhase.PREPARE, i.copy(imageFile = ImageFileCheck(null, x9u.gzBytes))).level(SwitchGates.ID_IMAGE))
         // Prepare has no ticks: the warnings are ticked at Switch.
         val r = eval(GatePhase.PREPARE, i)
@@ -358,9 +358,26 @@ class GatesTest {
     }
 
     @Test
+    fun anUpdateThatKeepsTheDataNeedsNoRoomForNewData() {
+        // A ColorOS update (0.5.20 report): the stage's system.raw is reused (reclaimBytes) and its data stays, so
+        // the image + files + 1 GB logs + 1 GB margin, not 8 GB of new data on top (27.4 GB asked, 7.8 GB free).
+        val i = input(Bundles.S26U)
+        val raw = Images.FIND_X9U_IN_1105.rawBytes
+        val kept = i.copy(stage = i.stage!!.copy(dataStaged = true), reclaimBytes = raw)
+        val need = SpaceRule.toStage(Images.FIND_X9U_IN_1105, PackageSets.X9U_IN_1105_SULTRA, keepsData = true)
+        assertEquals(raw + PackageSets.X9U_IN_1105_SULTRA.approxBytes + SpaceRule.LAUNCH_STAGED_BYTES, need)
+        assertEquals(Level.OK, eval(GatePhase.PREPARE, kept.copy(freeBytes = need - raw)).level(SwitchGates.ID_SPACE))
+        assertEquals(Level.BLOCK, eval(GatePhase.PREPARE, kept.copy(freeBytes = need - raw - 1)).level(SwitchGates.ID_SPACE))
+        // Kept image but no data yet (set up, never started): the data still needs its room.
+        val noData = i.copy(stage = i.stage!!.copy(dataStaged = false), reclaimBytes = raw)
+        val full = SpaceRule.toStage(Images.FIND_X9U_IN_1105, PackageSets.X9U_IN_1105_SULTRA)
+        assertEquals(Level.BLOCK, eval(GatePhase.PREPARE, noData.copy(freeBytes = full - raw - 1)).level(SwitchGates.ID_SPACE))
+    }
+
+    @Test
     fun freeSpaceFromTheImagesRawSize() {
         val i = input(Bundles.S26U)
-        val need = SpaceRule.toStage(Images.FIND_X9U_IN, PackageSets.X9U_IN_SULTRA)
+        val need = SpaceRule.toStage(Images.FIND_X9U_IN_1105, PackageSets.X9U_IN_1105_SULTRA)
         assertEquals(Level.OK, eval(GatePhase.PREPARE, i.copy(freeBytes = need)).level(SwitchGates.ID_SPACE))
         assertEquals(Level.BLOCK, eval(GatePhase.PREPARE, i.copy(freeBytes = need - 1)).level(SwitchGates.ID_SPACE))
         // The F8U's N6 image by its own size (0.4.37: its set carries One UI's camera, so it is no longer smaller).
@@ -369,10 +386,30 @@ class GatesTest {
         assertEquals(Level.OK, eval(GatePhase.PREPARE, input(Bundles.F8U).copy(freeBytes = n6Need)).level(SwitchGates.ID_SPACE))
         // An adopted stage's old system.raw that root removes first counts.
         assertEquals(Level.OK, eval(GatePhase.PREPARE, i.copy(freeBytes = need - 100, reclaimBytes = 100)).level(SwitchGates.ID_SPACE))
-        // At launch the image is staged: 7 GiB.
-        assertEquals(Level.OK, eval(GatePhase.SWITCH, i.copy(freeBytes = 7L * SpaceRule.GIB)).level(SwitchGates.ID_SPACE))
-        assertEquals(Level.BLOCK, eval(GatePhase.SWITCH, i.copy(freeBytes = 7L * SpaceRule.GIB - 1)).level(SwitchGates.ID_SPACE))
+        // At launch the image is staged: 11 GiB.
+        assertEquals(Level.OK, eval(GatePhase.SWITCH, i.copy(freeBytes = 11L * SpaceRule.GIB)).level(SwitchGates.ID_SPACE))
+        assertEquals(Level.BLOCK, eval(GatePhase.SWITCH, i.copy(freeBytes = 11L * SpaceRule.GIB - 1)).level(SwitchGates.ID_SPACE))
         assertEquals(Level.BLOCK, eval(GatePhase.SWITCH, i.copy(freeBytes = null)).level(SwitchGates.ID_SPACE))
+    }
+
+    @Test
+    fun switchToAStagedSystemNeedsOnlyLogsAndMargin() {
+        val i = input(Bundles.S26U)
+        val staged = i.copy(stage = i.stage!!.copy(dataStaged = true))
+        val need = SpaceRule.LAUNCH_STAGED_BYTES
+        assertEquals(2L * SpaceRule.GIB, need)
+        // Issue 265: 8 GiB free is enough for a system that already has its data.
+        assertEquals(Level.OK, eval(GatePhase.SWITCH, staged.copy(freeBytes = 8L * SpaceRule.GIB)).level(SwitchGates.ID_SPACE))
+        assertEquals(Level.OK, eval(GatePhase.SWITCH, staged.copy(freeBytes = need)).level(SwitchGates.ID_SPACE))
+        val short = eval(GatePhase.SWITCH, staged.copy(freeBytes = need - 1))
+        assertEquals(Level.BLOCK, short.level(SwitchGates.ID_SPACE))
+        assertEquals(need, short.launchBytes)
+        assertTrue(short.find(SwitchGates.ID_SPACE)!!.finding.detail.contains("short"))
+        // Without its data in the stage the full 11 GiB stays.
+        assertEquals(Level.BLOCK, eval(GatePhase.SWITCH, i.copy(freeBytes = 8L * SpaceRule.GIB)).level(SwitchGates.ID_SPACE))
+        assertEquals(SpaceRule.LAUNCH_BYTES, eval(GatePhase.SWITCH, i).launchBytes)
+        // Setting up (PREPARE) is unchanged.
+        assertEquals(Level.BLOCK, eval(GatePhase.PREPARE, staged.copy(freeBytes = 8L * SpaceRule.GIB)).level(SwitchGates.ID_SPACE))
     }
 
     @Test
@@ -481,7 +518,7 @@ class GatesTest {
             assertEquals(PackageSets.PIXEL_F8U, r.set)
             assertFalse("$phase", r.blocked)
             assertEquals(Level.OK, r.level(SwitchGates.ID_PROFILE))
-            assertEquals("Tested tablet: Z Fold (F8U)", r.find(SwitchGates.ID_PROFILE)!!.finding.title)
+            assertEquals("Tested phone: Z Fold (F8U)", r.find(SwitchGates.ID_PROFILE)!!.finding.title)
             assertTrue(r.find(SwitchGates.ID_PROFILE)!!.finding.detail.endsWith(", with the Pixel 11 Fold image."))
             // Its loader needs SVE2 (and SVE): the Fold's SM8850 has both.
             assertEquals(Level.OK, r.level(CpuRules.ID_OK))
@@ -511,7 +548,9 @@ class GatesTest {
         assertFalse(prepare.blocked)
         assertEquals(Level.WARN, prepare.level(SwitchGates.ID_PROFILE))
         assertEquals("First sessions of the Pixel 11 Fold image", prepare.find(SwitchGates.ID_PROFILE)!!.finding.title)
-        assertTrue(prepare.find(SwitchGates.ID_PROFILE)!!.finding.detail.contains("with Find N6 and OriginOS 7, not yet with this image"))
+        // 0.5.15: Infinity-X, LineageOS and Nothing OS tested there too.
+        assertTrue(prepare.find(SwitchGates.ID_PROFILE)!!.finding.detail.contains("not yet with this image"))
+        assertTrue(prepare.find(SwitchGates.ID_PROFILE)!!.finding.detail.contains("Find N6"))
         assertTrue(prepare.toTick.isEmpty())
 
         val r = SwitchGates.evaluate(GatePhase.SWITCH, i, profiles)
@@ -520,7 +559,7 @@ class GatesTest {
         assertFalse(r.blocked)
         val ack = r.find(SwitchGates.ID_PROFILE)!!.ack
         assertEquals(SwitchGates.untestedAck(p, image), ack)
-        assertEquals("I understand this tablet hasn't run Pixel 11 Fold before", ack)
+        assertEquals("I understand this phone hasn't run Pixel 11 Fold before", ack)
         assertFalse(r.allows(emptySet()))
         assertTrue(r.allows(r.toTick.mapNotNull { it.tickKey }.toSet()))
         // The tick for the phone-wide text (or none) does not count.
@@ -535,14 +574,14 @@ class GatesTest {
         for ((phone, p) in listOf(Bundles.S26U to Profiles.S_ULTRA_8850, Bundles.S25U to Profiles.S_ULTRA_8750, Bundles.S25 to Profiles.S_8750)) {
             // 0.4.10: the S26 Ultra also takes the Pixel 11 Pro image (SM8850 has SVE); 0.4.11: the IN build first;
             // 0.4.22: the SM8750 phones the Pixel 9 Pro XL image (no SVE needed).
-            val usual = listOf(Images.FIND_X9U_IN, Images.FIND_X9U_IN_1105)
+            val usual = listOf(Images.FIND_X9U_IN_1105)
             // 0.4.27: Infinity-X, on every phone; 0.5.06: LineageOS 24 after it; 0.4.31: HyperOS; then Nothing OS.
-            val last = listOf(Images.NOTHING_METROID, Images.ORIGINOS7) // 0.4.35 the S26 Ultra, 0.4.36 the S25s too; 0.4.73 OriginOS 7
+            val last = listOf(Images.NOTHING_METROID, Images.ORIGINOS7, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.ONEUI95) // 0.4.35 the S26 Ultra, 0.4.36 the S25s too; 0.4.73 OriginOS 7; 0.5.22 One UI 9.5
             assertEquals(
-                usual + (if (p == Profiles.S_ULTRA_8850) Images.PIXEL_KODIAK else Images.PIXEL_KOMODO) + Images.INFINITYX + Images.LINEAGE24 + Images.HYPEROS_LHASA + last,
+                usual + (if (p == Profiles.S_ULTRA_8850) Images.PIXEL_KODIAK else Images.PIXEL_KOMODO) + Images.INFINITYX + Images.LINEAGE24 + Images.HYPEROS_LHASA + Images.HYPEROS_HONGKONG + last,
                 p.images(),
             )
-            for ((image, set) in listOf(Images.FIND_X9U_IN to PackageSets.X9U_IN_SULTRA, Images.FIND_X9U_IN_1105 to PackageSets.X9U_IN_1105_SULTRA)) {
+            for ((image, set) in listOf(Images.FIND_X9U_IN_1105 to PackageSets.X9U_IN_1105_SULTRA)) {
                 val tested = p.choice(image.id)!!.tested
                 for (phase in GatePhase.entries) {
                     val r = eval(phase, input(phone, image = image))
@@ -558,8 +597,8 @@ class GatesTest {
         }
         // The CPU rule comes with the image: the CN build needs nothing beyond arm64 (its apps WARN on the
         // SM8750); the Pixel image's loader needs SVE and SVE2, which the SM8750 lacks (it is the Fold's only).
-        assertEquals(Level.WARN, eval(GatePhase.SWITCH, input(Bundles.S25U, image = Images.FIND_X9U_IN)).level(CpuRules.ID_APP_FEATURES))
-        assertNull(eval(GatePhase.SWITCH, input(Bundles.S25U, image = Images.FIND_X9U_IN)).find(CpuRules.ID_MISSING))
+        assertEquals(Level.WARN, eval(GatePhase.SWITCH, input(Bundles.S25U, image = Images.FIND_X9U_IN_1105)).level(CpuRules.ID_APP_FEATURES))
+        assertNull(eval(GatePhase.SWITCH, input(Bundles.S25U, image = Images.FIND_X9U_IN_1105)).find(CpuRules.ID_MISSING))
         val pixelOnSm8750 = CpuRules.forImage(Images.PIXEL_YOGI, Bundles.S25U.facts.cpu)
         assertEquals(CpuRules.ID_MISSING, pixelOnSm8750.id)
         assertEquals(Level.WARN, pixelOnSm8750.level)
@@ -570,12 +609,12 @@ class GatesTest {
     @Test
     fun anImageThePhoneDoesNotTakeIsBlocked() {
         // PREPARE: the X9U (CN) .gz on the Fold, the N6 or Pixel .gz on an S Ultra or the S25.
-        val wrong = listOf(Bundles.F8U to Images.FIND_X9U_IN) +
+        val wrong = listOf(Bundles.F8U to Images.FIND_X9U_IN_1105) +
             listOf(Bundles.S26U, Bundles.S25U, Bundles.S25).flatMap { listOf(it to Images.FIND_N6, it to Images.PIXEL_YOGI) }
         for ((phone, image) in wrong) {
             val r = eval(GatePhase.PREPARE, input(phone).copy(imageFile = gz(image)))
             assertEquals(Level.BLOCK, r.level(SwitchGates.ID_IMAGE))
-            assertEquals("Wrong image for this tablet", r.find(SwitchGates.ID_IMAGE)!!.finding.title)
+            assertEquals("Wrong image for this phone", r.find(SwitchGates.ID_IMAGE)!!.finding.title)
             assertTrue(r.find(SwitchGates.ID_IMAGE)!!.finding.detail.contains("takes the"))
             assertNull(r.image)
             assertNull(r.set)
@@ -586,13 +625,13 @@ class GatesTest {
         assertEquals("Pick the image first", none.find(SwitchGates.ID_IMAGE)!!.finding.title)
         assertTrue(none.find(SwitchGates.ID_IMAGE)!!.finding.detail.contains("OneOS_Pixel11Fold_Full_ZFold8.img.gz"))
         // SWITCH: a stage holding the CN image on the Fold.
-        val cn = eval(GatePhase.SWITCH, input(Bundles.F8U).copy(stage = stage(Profiles.F8U, Images.ID_FIND_X9U_IN, set = PackageSets.ID_X9U_IN_SULTRA)))
+        val cn = eval(GatePhase.SWITCH, input(Bundles.F8U).copy(stage = stage(Profiles.F8U, Images.ID_FIND_X9U_IN_1105, set = PackageSets.ID_X9U_IN_1105_SULTRA)))
         assertEquals(Level.BLOCK, cn.level(SwitchGates.ID_IMAGE))
-        assertEquals("Prepared for another tablet or image", cn.find(SwitchGates.ID_IMAGE)!!.finding.title)
+        assertEquals("Prepared for another phone or image", cn.find(SwitchGates.ID_IMAGE)!!.finding.title)
         // SWITCH: a stage holding the Pixel image on an S Ultra.
         val px = eval(GatePhase.SWITCH, input(Bundles.S26U).copy(stage = stage(Profiles.S_ULTRA_8850, Images.ID_PIXEL_YOGI, set = PackageSets.ID_PIXEL_F8U)))
         assertEquals(Level.BLOCK, px.level(SwitchGates.ID_IMAGE))
-        assertEquals("Prepared for another tablet or image", px.find(SwitchGates.ID_IMAGE)!!.finding.title)
+        assertEquals("Prepared for another phone or image", px.find(SwitchGates.ID_IMAGE)!!.finding.title)
     }
 
     /** The staged image decides the set: a marker with another set (or none, 0.3.2) is never switched to. */
@@ -602,7 +641,7 @@ class GatesTest {
         val i = input(Bundles.F8U, image = Images.PIXEL_YOGI)
         assertEquals(Level.OK, eval(GatePhase.SWITCH, i).level(SwitchGates.ID_IMAGE))
         // The Pixel image with a ColorOS set, the old IN set, another or none: never.
-        for (set in listOf(PackageSets.ID_N6_F8U, PackageSets.ID_X9U_IN_SULTRA, "x9u-in-f8u", "pixel-other", null)) {
+        for (set in listOf(PackageSets.ID_N6_F8U, PackageSets.ID_X9U_IN_1105_SULTRA, "x9u-in-f8u", "pixel-other", null)) {
             val r = eval(GatePhase.SWITCH, i.copy(stage = stage(p, Images.ID_PIXEL_YOGI, set = set)))
             assertEquals("$set", Level.BLOCK, r.level(SwitchGates.ID_IMAGE))
             assertNull(r.image)
@@ -617,13 +656,13 @@ class GatesTest {
         assertEquals("Prepared with another file set", noSet.find(SwitchGates.ID_IMAGE)!!.finding.title)
         // A stage the IN build left (0.3.3-0.3.6): its image is no longer one the Fold takes.
         val inStage = eval(GatePhase.SWITCH, i.copy(stage = stage(p, "coloros17-findx9u-in", set = "x9u-in-f8u")))
-        assertEquals("Prepared for another tablet or image", inStage.find(SwitchGates.ID_IMAGE)!!.finding.title)
+        assertEquals("Prepared for another phone or image", inStage.find(SwitchGates.ID_IMAGE)!!.finding.title)
     }
 
     @Test
     fun freeSpaceFromTheChosenImage() {
-        val cnNeed = SpaceRule.toStage(Images.FIND_X9U_IN, PackageSets.X9U_IN_SULTRA)
-        val cn = input(Bundles.S26U, image = Images.FIND_X9U_IN).copy(freeBytes = cnNeed)
+        val cnNeed = SpaceRule.toStage(Images.FIND_X9U_IN_1105, PackageSets.X9U_IN_1105_SULTRA)
+        val cn = input(Bundles.S26U, image = Images.FIND_X9U_IN_1105).copy(freeBytes = cnNeed)
         assertEquals(Level.OK, eval(GatePhase.PREPARE, cn).level(SwitchGates.ID_SPACE))
         assertEquals(Level.BLOCK, eval(GatePhase.PREPARE, cn.copy(freeBytes = cnNeed - 1)).level(SwitchGates.ID_SPACE))
         // On the Fold: the Pixel image is smaller than the Find N6 one, with a bigger set; each needs its own.
@@ -643,7 +682,7 @@ class GatesTest {
         assertNull(eval(GatePhase.PREPARE, cn.copy(imageFile = null)).find(SwitchGates.ID_SPACE))
     }
 
-    /** "Use the image already on this tablet": the stage's system.raw is identified like a picked file. */
+    /** "Use the image already on this phone": the stage's system.raw is identified like a picked file. */
     @Test
     fun theImageAlreadyOnThePhone() {
         val i = input(Bundles.F8U).copy(imageFile = null)
@@ -655,7 +694,7 @@ class GatesTest {
         assertEquals(Images.FIND_N6, n6.image)
         assertFalse(n6.blocked)
         // The CN image in the Fold's stage, or nothing there: BLOCK.
-        assertEquals(Level.BLOCK, eval(GatePhase.PREPARE, i.copy(onPhone = StagedRaw(Images.FIND_X9U_IN.rawBytes))).level(SwitchGates.ID_IMAGE))
+        assertEquals(Level.BLOCK, eval(GatePhase.PREPARE, i.copy(onPhone = StagedRaw(Images.FIND_X9U_IN_1105.rawBytes))).level(SwitchGates.ID_IMAGE))
         assertEquals(Level.BLOCK, eval(GatePhase.PREPARE, i.copy(onPhone = StagedRaw(null))).level(SwitchGates.ID_IMAGE))
         // With the image on the phone chosen, a picked file does not count.
         val both = eval(GatePhase.PREPARE, input(Bundles.F8U).copy(onPhone = StagedRaw(Images.PIXEL_YOGI.rawBytes)))

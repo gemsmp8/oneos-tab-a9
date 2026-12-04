@@ -48,6 +48,12 @@ enum class GuestData {
      * image nor another family's for it.
      */
     ORIGINOS,
+
+    /**
+     * PixelOS's updater, net.pixelos.ota (0.5.35): its data also has Pixel's launcher and LineageOS packages (Aperture),
+     * so this word goes first. Never kept for Google's Pixel builds, nor theirs for it.
+     */
+    PIXELOS,
     OTHER,
     ;
 
@@ -60,6 +66,7 @@ enum class GuestData {
             HYPEROS -> SystemFamily.HYPEROS
             OXYGENOS -> SystemFamily.OXYGENOS
             ORIGINOS -> SystemFamily.ORIGINOS
+            PIXELOS -> SystemFamily.PIXELOS
             else -> null
         }
 
@@ -152,15 +159,26 @@ data class StageStatus(
             kind == StageKind.LINK || kind == StageKind.FILE -> emptyList()
             !exists || empty -> listOf(RootScript.BeginMode.NEW)
             otherImageData(imageId) != null -> listOf(RootScript.BeginMode.ASIDE)
-            image != null && guest.otherSystemThan(image) -> listOf(RootScript.BeginMode.ASIDE)
+            image != null && guest.otherSystemThan(image) && !ownOplusData(image) -> listOf(RootScript.BeginMode.ASIDE)
             ours -> listOf(RootScript.BeginMode.KEEP, RootScript.BeginMode.ASIDE)
             partial && guest != GuestData.LINEAGEOS -> listOf(RootScript.BeginMode.KEEP, RootScript.BeginMode.ASIDE)
             guest == GuestData.COLOROS || guest == GuestData.PIXEL || guest == GuestData.INFINITYX || guest == GuestData.HYPEROS ||
-                guest == GuestData.OXYGENOS || guest == GuestData.ORIGINOS ->
+                guest == GuestData.OXYGENOS || guest == GuestData.ORIGINOS || guest == GuestData.PIXELOS ->
                 listOf(RootScript.BeginMode.KEEP, RootScript.BeginMode.ASIDE)
             else -> listOf(RootScript.BeginMode.ASIDE)
         }
     }
+
+    /**
+     * 0.5.46 (Tab S9 FE+, "it is the same OS yet it thinks it is another one"): the ColorOS 17 Pad build is the
+     * OxygenOS family by its ids, but ColorOS there ignores OnePlus's membership app (OplusAppConfigManager: "locate
+     * /my_stock/priv-app/OPMemberShip ... ignored"), so its data reads as ColorOS's ([GuestData.COLOROS]) and every
+     * update after the first session was refused. Such data is its own when OneOS's marker (or the plan of an
+     * update that did not finish) says this very image made it. oneos_root.sh `begin keep` has the same exception.
+     */
+    fun ownOplusData(image: ImageRef): Boolean =
+        guest == GuestData.COLOROS && image.family == SystemFamily.OXYGENOS &&
+            (marker?.takeIf { ours } ?: pendingUpdate?.takeIf { partial })?.imageId == image.id
 
     /**
      * The image whose guest data OneOS's stage holds (its marker's), when
@@ -168,7 +186,7 @@ data class StageStatus(
      * build's /data. Null for the same image, no guest data, or no image yet.
      */
     fun otherImageData(imageId: String?): String? =
-        (marker?.takeIf { ours } ?: pendingUpdate?.takeIf { partial })?.imageId?.takeIf { guest != GuestData.NONE && imageId != null && it != imageId }
+        (marker?.takeIf { ours } ?: pendingUpdate?.takeIf { partial })?.imageId?.takeIf { guest != GuestData.NONE && imageId != null && it != imageId && Images.DATA_UPGRADES[it] != imageId }
 
     /** OneOS's own session never returned (a hard reset): its persist snapshot must be restored first. */
     val unfinishedSession: Boolean
@@ -195,7 +213,7 @@ data class StageStatus(
             return id[1].takeIf { HEX64.matches(it) }
         }
 
-    /** The stage's system.raw for "Use the image already on this tablet" (ImageIdentifier.identifyStaged). */
+    /** The stage's system.raw for "Use the image already on this phone" (ImageIdentifier.identifyStaged). */
     val stagedRaw: StagedRaw get() = StagedRaw(rawSize, rawVerifiedSha256)
 
     /**
@@ -228,6 +246,7 @@ data class StageStatus(
             filesVerified = profile != null && staged != null && verify(profile, staged.first, staged.second).isEmpty() &&
                 (expectedHashes == null || (expectedHashes.isNotEmpty() && expectedHashes.all { (name, sha) -> hashes[name] == sha })),
             unfinishedSession = unfinishedSession,
+            dataStaged = ours && guest != GuestData.NONE && guest != GuestData.EMPTY,
         )
     }
 
@@ -285,10 +304,15 @@ data class StageStatus(
          * Flat names the session scripts bind, run or read (oneos_switch.sh's ONEOS_APP check, and more):
          * root's check_files list, with the Pixel set's oneos-telephony.jar and .sha256 (0.3.7).
          */
-        val LEFTOVER = Regex("""^(.*_patched.*|.*_payload\.img|.*\.apk|.*\.jar|.*\.so|.*\.sh|.*\.tar|Fold8AngleRelay\.dex|zygote_exec|oneos_btaudio|socket_exec|clean_apex_info_list\.xml|oneos-.*)$""")
+        val LEFTOVER = Regex("""^(.*_patched.*|.*_payload\.img|.*\.apk|.*\.jar|.*\.so|.*\.sh|.*\.tar|Fold8AngleRelay\.dex|zygote_exec|oneos_btaudio|oneos_essential_key|socket_exec|clean_apex_info_list\.xml|oneui_floating_add\.txt|oneos-.*)$""")
 
-        /** Written into the stage by the session itself (guest_prepare.sh's watchdog feeder, still running after an in-place return). */
-        val RUNTIME = setOf("oneos_wdog_feeder.sh")
+        /**
+         * Written into the stage by the session itself, as oneos_root.sh's check_files allows them: guest_prepare.sh's
+         * watchdog feeder and Bring apps watcher (still running after an in-place return) and oneos_switch.sh's
+         * guest_panel_fit.sh. 0.5.56 (owner, A36: "why evoX is asking to update again after i just came back from same
+         * session"): the last two were missing here, so every return showed "Update" for files only the session wrote.
+         */
+        val RUNTIME = setOf("oneos_wdog_feeder.sh", "bring_watch.sh", "guest_panel_fit.sh")
 
         /** The list's entry ids and their output files. */
         val OUTPUTS: Map<String, String> = linkedMapOf(
@@ -373,6 +397,10 @@ data class StageStatus(
             val guestLines = lines("stage.guest")
             val guest = when {
                 statuses["stage.guest"] != ProbeStatus.OK -> GuestData.NONE
+                // 0.5.56: Evolution X's data has LineageOS's packages too; as root's data_family, the Pixel family (A36 test).
+                // Read as LineageOS, an update that did not finish (Wi-Fi lost) could never be kept again (owner, A36).
+                guestLines.any { it == "packages $EVOX_WORD" } -> GuestData.PIXEL
+                guestLines.any { it == "packages $PIXELOS_WORD" } -> GuestData.PIXELOS
                 guestLines.any { it == "packages $INFINITYX_WORD" } -> GuestData.INFINITYX
                 guestLines.any { it == "packages $OXYGENOS_WORD" } -> GuestData.OXYGENOS
                 guestLines.any { it == "packages $ORIGINOS_WORD" } -> GuestData.ORIGINOS
@@ -424,6 +452,12 @@ data class StageStatus(
         /** The package status.list (and root's `begin keep`) takes for the Pixel guest's data: Pixel's launcher. */
         const val PIXEL_WORD = "com.google.android.apps.nexuslauncher"
         const val HYPEROS_WORD = "com.miui."
+
+        /** Evolution X's updater (oneos_root.sh data_family: the Pixel family). */
+        const val EVOX_WORD = "org.evolution.updater"
+
+        /** PixelOS's updater (its system_ext/priv-app/Updater). */
+        const val PIXELOS_WORD = "net.pixelos.ota"
 
         /** Infinity-X's updater (its system_ext/priv-app/Updater). */
         const val INFINITYX_WORD = "com.infinity.updater"

@@ -16,7 +16,7 @@ data class HomeCheck(val id: String, val level: Level, val value: String)
  * nothing to act on. [encode] / [parse] is a small line format (`key=value`,
  * with `\\`, `\n` and `\t` escaped; a check is `check=id<TAB>LEVEL<TAB>value`);
  * anything malformed, of another schema, or naming an unknown kind is dropped
- * (no kept Home: the app shows "Checking your tablet…" as before).
+ * (no kept Home: the app shows "Checking your phone…" as before).
  */
 data class HomeSnapshot(
     val kind: HomeState.Kind,

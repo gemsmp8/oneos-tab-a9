@@ -19,7 +19,7 @@ class ApkSeriesTest {
 
     @Test
     fun everySetIsInASeriesDownload() {
-        assertEquals(PackageSets.ALL.map { it.id }.toSet(), ApkSeries.entries.flatMap { it.setIds() }.toSet())
+        assertEquals(PackageSets.ALL.map { it.id }.toSet() - PackageSets.TESTER_ONLY, ApkSeries.entries.flatMap { it.setIds() }.toSet())
     }
 
     /** app-android/packages/series.txt (what app/build.gradle.kts packs) lists exactly [ApkSeries.setIds]. */
@@ -37,12 +37,18 @@ class ApkSeriesTest {
         // The Fold's sets are not an S phone's but Infinity-X's and HyperOS's (0.4.27, 0.4.31: one set each on
         // every phone; 0.4.36 Nothing OS's on all three), and the two S series share the ColorOS ones too.
         assertEquals(
-            setOf(PackageSets.ID_INFINITYX, PackageSets.ID_LINEAGE, PackageSets.ID_HYPER_F8U, PackageSets.ID_NOTHING_F8U, PackageSets.ID_ORIGINOS),
+            setOf(PackageSets.ID_EVOX, PackageSets.ID_INFINITYX, PackageSets.ID_LINEAGE, PackageSets.ID_HYPER_F8U, PackageSets.ID_HYPER_HK, PackageSets.ID_NOTHING_F8U, PackageSets.ID_ONEUI95, PackageSets.ID_ORIGINOS, PackageSets.ID_OXYGEN16),
             ApkSeries.FOLD.setIds().intersect(ApkSeries.S25.setIds()),
         )
         assertEquals(
-            setOf(PackageSets.ID_X9U_IN_SULTRA, PackageSets.ID_X9U_IN_1105_SULTRA, PackageSets.ID_INFINITYX, PackageSets.ID_LINEAGE, PackageSets.ID_HYPER_F8U, PackageSets.ID_NOTHING_F8U,
-                PackageSets.ID_ORIGINOS),
+            setOf(PackageSets.ID_X9U_IN_1105_SULTRA, PackageSets.ID_INFINITYX, PackageSets.ID_LINEAGE, PackageSets.ID_HYPER_F8U, PackageSets.ID_HYPER_HK, PackageSets.ID_NOTHING_F8U,
+                PackageSets.ID_ONEUI95, PackageSets.ID_ORIGINOS,
+                // 0.5.35: PixelOS on every One UI 9 bar phone.
+                PackageSets.ID_PIXELOS,
+                // 0.5.28: the S26 FE takes the Z Flip7's systems, its Pixel 9 Pro XL set among them.
+                PackageSets.ID_PIXEL9_SULTRA,
+                // 0.5.57: Evolution X next to PixelOS on the bar phones.
+                PackageSets.ID_EVOX),
             ApkSeries.S26.setIds().intersect(ApkSeries.S25.setIds()),
         )
         for (s in ApkSeries.entries) assertNotEquals(s.id, PackageSets.ALL.size, s.setIds().size)
@@ -69,7 +75,7 @@ class ApkSeriesTest {
         val wrong = gate(ApkSeries.S25)
         assertEquals(Level.BLOCK, wrong.level)
         assertEquals(SwitchGates.R_IMAGE_OTHER_SERIES, wrong.reason)
-        assertEquals("This OneOS is for the Galaxy S25, S25 Edge, S25 FE, S24, S24 FE, S23, Z Flip7, Z Flip6, Z Flip5, the A series, and the tablets on One UI 8 (S23 FE, S22, A, E)", wrong.title)
+        assertEquals("This OneOS is for the Galaxy S25, S25 Edge, S25 FE, S24, S24 FE, S23, Z Flip7, Z Flip6, Z Flip5, the A series, and the phones on One UI 8 (S23 FE, S22, A, E)", wrong.title)
         assertTrue(wrong.detail, wrong.detail.contains("needs OneOS for the Galaxy Z Fold (the file ending in -fold.apk)"))
         // Its own series and the all-in-one build do not stop it.
         assertFalse(gate(ApkSeries.FOLD).reason == SwitchGates.R_IMAGE_OTHER_SERIES)

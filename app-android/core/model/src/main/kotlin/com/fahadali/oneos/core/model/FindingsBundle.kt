@@ -64,7 +64,7 @@ class FindingsBuilder(private val redactor: Redactor) {
             ?.let { Getprop.parse(File(captureDir, it).readText(Charsets.ISO_8859_1)) }
             .orEmpty()
 
-        val model = (input.facts?.model ?: rawProps["ro.product.model"]).orEmpty().ifEmpty { "tablet" }
+        val model = (input.facts?.model ?: rawProps["ro.product.model"]).orEmpty().ifEmpty { "phone" }
         val name = "findings-${safeName(model)}-${input.date}"
         val folder = File(outRoot, name)
         val zip = File(outRoot, "$name.zip")
@@ -94,8 +94,8 @@ class FindingsBuilder(private val redactor: Redactor) {
             findings += CompatEvaluator.evaluate(facts, app = input.app.name).findings
         } else {
             findings += Finding(
-                "facts-unread", Level.WARN, "Tablet facts not read",
-                input.factsError ?: "The app could not read the tablet facts.",
+                "facts-unread", Level.WARN, "Phone facts not read",
+                input.factsError ?: "The app could not read the phone facts.",
             )
             findings += CpuRules.finding(cpu)
         }
@@ -188,9 +188,9 @@ class FindingsBuilder(private val redactor: Redactor) {
     ): String = buildString {
         append("OneOS findings (Friend build 1, probe)\n")
         append("App ${input.app.versionName} (${input.app.versionCode}), ${input.generatedAt}\n")
-        append("Send this zip to the OneOS team. Nothing on the tablet was changed.\n\n")
+        append("Send this zip to the OneOS team. Nothing on the phone was changed.\n\n")
         if (facts != null) {
-            append("Tablet:    ${facts.model} (${facts.device}), ${facts.family.label}, ${facts.form.form.label}\n")
+            append("Phone:    ${facts.model} (${facts.device}), ${facts.family.label}, ${facts.form.form.label}\n")
             append("Chip:     ${facts.soc.display}\n")
             append("One UI:   ${facts.oneUi?.toString() ?: "not found"} (${facts.oneUiRaw.ifEmpty { "-" }})\n")
             append("Android:  ${facts.androidRelease} (SDK ${facts.sdk}), build ${facts.buildId}\n")
@@ -201,7 +201,7 @@ class FindingsBuilder(private val redactor: Redactor) {
             append('\n')
             append("Boot:     bootloader ${facts.flashLocked.ifEmpty { "?" }}, verified boot ${facts.verifiedBootState.ifEmpty { "?" }}\n")
         } else {
-            append("Tablet facts not read: ${input.factsError ?: "unknown error"}\n")
+            append("Phone facts not read: ${input.factsError ?: "unknown error"}\n")
         }
         append('\n')
         append("CPU:      ${cpu?.summary ?: "not read"}\n")
@@ -223,7 +223,7 @@ class FindingsBuilder(private val redactor: Redactor) {
         when {
             ins == null -> append("not read\n")
             ins.ok -> append("${ins.methods.size} methods from ${ins.sourceJar}!${ins.sourceEntry} (jar sha256 ${ins.sourceSha256 ?: "?"})\n")
-            else -> append("not derived on the tablet: ${ins.error}\n")
+            else -> append("not derived on the phone: ${ins.error}\n")
         }
         tableNote?.let { append("          $it\n") }
         val se = d.selinux

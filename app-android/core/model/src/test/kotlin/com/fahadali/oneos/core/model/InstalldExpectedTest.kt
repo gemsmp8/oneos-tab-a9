@@ -18,6 +18,25 @@ class InstalldExpectedTest {
         assertEquals(lines, InstalldExpected.methodLines(InstalldTableFormat.parseLegacy(fixture.readText())))
     }
 
+    /**
+     * 0.5.28: One UI 9.5's table (host_installd_95.txt, the S26 phones updated to it) is accepted for SDK 37 images
+     * next to One UI 9.0's; the sets read the phone's codes at runtime. One UI 9.5 renumbered IInstalld.
+     */
+    @Test
+    fun oneUi95Table() {
+        val t95 = File(fixture.parentFile, "host_installd_95.txt")
+        val lines = InstalldExpected.nonCommentLines(t95.readText())
+        assertEquals(InstalldExpected.SHA256_95, Hashes.sha256(lines))
+        assertEquals(67, lines.lines().count { it.isNotEmpty() })
+        assertEquals(lines, InstalldExpected.methodLines(InstalldTableFormat.parseLegacy(t95.readText())))
+        val d = InstalldDerivation(InstalldTableFormat.parseLegacy(t95.readText()), "/system/framework/services.jar", "classes.dex", null, emptyList(), null)
+        assertEquals(emptyList<String>(), InstalldExpected.problems(d, fixture.readText(), 37))
+        assertTrue(InstalldExpected.problems(d, File(fixture.parentFile, "host_installd_a16.txt").readText(), 36).isNotEmpty())
+        // Renumbered: getAppSize is 13 on One UI 9.0 and 12 on 9.5.
+        assertEquals(13, InstalldTableFormat.parseLegacy(fixture.readText()).first { it.name == "getAppSize" }.code)
+        assertEquals(12, InstalldTableFormat.parseLegacy(t95.readText()).first { it.name == "getAppSize" }.code)
+    }
+
     /** 0.4.66: One UI 8.5's table (host_installd_a16.txt) for SDK 36 images, and One UI 8.0's accepted with it. */
     @Test
     fun android16Tables() {
@@ -43,6 +62,16 @@ class InstalldExpectedTest {
     }
 
     @Test
+    fun zFold4HasTheOneUi80Table() {
+        val oneUi80 = javaClass.getResource("/host_installd_oneui80.txt")!!.readText()
+        val a16 = File(fixture.parentFile, "host_installd_a16.txt").readText()
+        val block = InstalldExpected.methodsBlock(Bundles.Q4Q.table, Bundles.Q4Q.facts.fingerprint)
+        assertEquals(InstalldExpected.nonCommentLines(oneUi80), block)
+        assertEquals(emptyList<String>(), InstalldExpected.problems(Bundles.Q4Q.installd, a16, 36))
+        assertEquals(emptyList<String>(), InstalldExpected.problems(Bundles.Q4Q.installd, null, 36))
+    }
+
+    @Test
     fun everyBundledPhoneHasTheShippedTable() {
         val expected = fixture.readText()
         for (phone in Bundles.ALL) {
@@ -64,8 +93,8 @@ class InstalldExpectedTest {
         val m = phone.installd.methods
         val changed = phone.installd.copy(methods = m.map { if (it.name == "dexopt") it.copy(code = 99) else it })
         val p = InstalldExpected.problems(changed, fixture.readText())
-        assertTrue(p.contains("this tablet's installd table differs from the one the OneOS files carry"))
-        assertTrue(p.any { it.startsWith("tablet has: dexopt 99 ") })
+        assertTrue(p.contains("this phone's installd table differs from the one the OneOS files carry"))
+        assertTrue(p.any { it.startsWith("phone has: dexopt 99 ") })
         assertTrue(p.any { it.startsWith("files expect: dexopt 20 ") })
 
         // A renamed signature, a missing method, an extra method.
@@ -77,7 +106,7 @@ class InstalldExpectedTest {
 
     @Test
     fun failsClosed() {
-        assertEquals(listOf("installd table not derived on this tablet"), InstalldExpected.problems(null))
+        assertEquals(listOf("installd table not derived on this phone"), InstalldExpected.problems(null))
         assertTrue(InstalldExpected.problems(InstalldDerivation.failed("IInstalld\$Stub not found")).single().contains("not derived"))
         // A tampered host_installd.txt in the app is refused even when the phone's table equals it.
         val tampered = fixture.readText().replace("dexopt 20 ", "dexopt 21 ")

@@ -10,6 +10,7 @@ import com.fahadali.oneos.core.model.Profiles
 import com.fahadali.oneos.core.model.SessionEnv
 import com.fahadali.oneos.core.model.ShaList
 import com.fahadali.oneos.core.model.StageMarker
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -90,7 +91,11 @@ class StageScriptTest {
         fun launch(
             mode: String = "session", hideGms: String = "0", code: String = this.code,
             heatCap: String = "1", secIms: String = "0", edmStub: String = "0", verboseBoot: String = "0",
-        ) = fr.run(RootScript.Verb.LAUNCH, mode, code, "0123456789abcdef", hideGms, heatCap, secIms, edmStub, verboseBoot)
+            fullLogs: String? = null, shareFiles: String? = null,
+        ) = fr.run(
+            RootScript.Verb.LAUNCH, mode, code, "0123456789abcdef", hideGms, heatCap, secIms, edmStub, verboseBoot,
+            *listOfNotNull(fullLogs ?: shareFiles?.let { "1" }, shareFiles).toTypedArray(),
+        )
 
         fun prepare(mode: String = "new") {
             ok(begin(mode))
@@ -259,13 +264,13 @@ class StageScriptTest {
         // A file that is not in the set, and one that is too short or wrong.
         // 0.4.24: framework_patched.jar is a Pixel set file now; a name no set carries.
         assertTrue(RootScript.problems(RootScript.Verb.RECEIVE, listOf("framework_other_patched.jar", "1", "a".repeat(64))).isNotEmpty())
-        refused(s.receive("OneOSWallpapersFoldGrid.apk", "x".toByteArray()), "not a file of x9u-in-sultra")
+        refused(s.receive("OneOSWallpapersFoldGrid.apk", "x".toByteArray()), "not a file of x9u-in-1105-sultra")
         val b = s.files.getValue("art_payload.img")
         refused(s.receive("art_payload.img", b, send = b.copyOf(b.size - 3)), "arrived with")
         assertFalse(File(fr.stage, "incoming/art_payload.img.part").exists())
         refused(s.receive("art_payload.img", b, sha = Hashes.sha256("other")), "does not match its SHA-256")
         assertFalse(File(fr.stage, "incoming/art_payload.img.part").exists())
-        refused(fr.run(RootScript.Verb.RECEIVE, "system.raw", "5", "a".repeat(64), stdin = "abcde".toByteArray()), "not the coloros17-findx9u-in image")
+        refused(fr.run(RootScript.Verb.RECEIVE, "system.raw", "5", "a".repeat(64), stdin = "abcde".toByteArray()), "not the coloros17-findx9u-in-1105 image")
         // finish before everything arrived.
         refused(s.finish(), "was not received")
     }
@@ -508,6 +513,117 @@ class StageScriptTest {
         // No arguments.
         assertTrue(RootScript.problems(RootScript.Verb.REMOVE, listOf("x")).isNotEmpty())
         assertEquals(emptyList<String>(), RootScript.problems(RootScript.Verb.REMOVE, emptyList()))
+    }
+
+    private fun stageFiles(fr: FakeRoot) =
+        FakeRoot.exec(listOf("find", fr.stage.path, "-printf", "%P %y\\n")).lines().filter { it.isNotBlank() && !it.startsWith(" ") }.sorted()
+
+    /** 0.5.09: remove-system deletes the system set up now and leaves a stage with only the root script. */
+    @Test
+    fun removeSystemDeletesOnlyTheSystemSetUpNow() = eachShell { fr ->
+        val s = Stager(fr)
+        s.prepare()
+        val old = oldStage(fr, "oneos.old-1792000000")
+        val tmp = File(fr.root, "data/local/tmp")
+        File(tmp, "oneos_logs").mkdirs()
+        File(tmp, "oneos_logs/boot.log").writeText("log\n")
+        assertTrue(File(fr.stage, ".oneos_stage").isFile)
+        val r = fr.run(RootScript.Verb.REMOVE_SYSTEM)
+        ok(r)
+        assertTrue(r.toString(), r.reply.results.any { it.startsWith("purged ") })
+        assertEquals(listOf("bin d", "bin/oneos_root.sh f"), stageFiles(fr))
+        assertFalse(File(fr.stage, ".oneos_stage").exists())
+        assertFalse(File(fr.stage, "data").exists())
+        assertTrue(File(old, "data/system/packages.xml").isFile)
+        assertEquals("log\n", File(tmp, "oneos_logs/boot.log").readText())
+        assertEquals(setOf("oneos", "oneos.old-1792000000", "oneos_logs"), tmp.list()!!.filter { !it.startsWith("oneos.trash") }.toSet())
+    }
+
+    @Test
+    fun removeSystemRefusesEveryUnsafeCaseAndChangesNothing() = eachShell { fr ->
+        val s = Stager(fr)
+        s.prepare()
+        oldStage(fr, "oneos.old-1792000000")
+        val before = fr.snapshot()
+        fun refusedUnchanged(part: String) {
+            refused(fr.run(RootScript.Verb.REMOVE_SYSTEM), part)
+            assertEquals(before, fr.snapshot())
+        }
+        val boot = "11111111-2222-3333-4444-555555555555"
+        // Running now.
+        File(fr.stage, "guest_props.boot").writeText("$boot\n")
+        val running = fr.snapshot()
+        refused(fr.run(RootScript.Verb.REMOVE_SYSTEM), "session")
+        assertEquals(running, fr.snapshot())
+        File(fr.stage, "guest_props.boot").delete()
+        // Never returned.
+        File(fr.stage, "persist_session.active").writeText("format=2\nboot_id=99999999-0000-0000-0000-000000000000\n")
+        val never = fr.snapshot()
+        refused(fr.run(RootScript.Verb.REMOVE_SYSTEM), "never returned")
+        assertEquals(never, fr.snapshot())
+        File(fr.stage, "persist_session.active").delete()
+        // Ran since the phone started (this boot's id in the record, nothing running).
+        File(fr.stage, "guest_props.boot").writeText("boot=$boot\n")
+        val ran = fr.snapshot()
+        refused(fr.run(RootScript.Verb.REMOVE_SYSTEM), "restart the phone")
+        assertEquals(ran, fr.snapshot())
+        File(fr.stage, "guest_props.boot").delete()
+        // Mounted.
+        fr.mountinfo(listOf("${fr.stage.path}/rootfs"))
+        refusedUnchanged("mounted")
+        fr.mountinfo(emptyList())
+        // No marker: no system is set up.
+        File(fr.stage, ".oneos_stage").delete()
+        val noMarker = fr.snapshot()
+        refused(fr.run(RootScript.Verb.REMOVE_SYSTEM), "no system is set up")
+        assertEquals(noMarker, fr.snapshot())
+        assertTrue(RootScript.problems(RootScript.Verb.REMOVE_SYSTEM, listOf("x")).isNotEmpty())
+        assertEquals(emptyList<String>(), RootScript.problems(RootScript.Verb.REMOVE_SYSTEM, emptyList()))
+    }
+
+    /** 0.5.09: reset-data deletes only the stage's data folder; the system stays set up and starts like new. */
+    @Test
+    fun resetDataDeletesOnlyTheStagesData() = eachShell { fr ->
+        val s = Stager(fr)
+        s.prepare()
+        val old = oldStage(fr, "oneos.old-1792000000")
+        File(fr.stage, "data/system").mkdirs()
+        File(fr.stage, "data/system/packages.xml").writeText("<packages/>")
+        val outside = File(fr.stage, "bin/oneos_root.sh").readBytes()
+        val r = fr.run(RootScript.Verb.RESET_DATA)
+        ok(r)
+        assertTrue(r.toString(), r.reply.results.any { it.startsWith("purged ") && !it.startsWith("purged none") })
+        assertFalse(File(fr.stage, "data").exists())
+        assertTrue(File(fr.stage, ".oneos_stage").isFile)
+        assertArrayEquals(outside, File(fr.stage, "bin/oneos_root.sh").readBytes())
+        assertTrue(File(old, "data/system/packages.xml").isFile)
+        // No data folder: nothing to remove.
+        val again = fr.run(RootScript.Verb.RESET_DATA)
+        ok(again)
+        assertTrue(again.toString(), again.reply.results.contains("purged none 0"))
+        assertTrue(File(fr.stage, ".oneos_stage").isFile)
+    }
+
+    @Test
+    fun resetDataRefusesAndChangesNothing() = eachShell { fr ->
+        val s = Stager(fr)
+        s.prepare()
+        File(fr.stage, "data/system").mkdirs()
+        File(fr.stage, "data/system/packages.xml").writeText("<packages/>")
+        val before = fr.snapshot()
+        File(fr.stage, "guest_props.boot").writeText("11111111-2222-3333-4444-555555555555\n")
+        refused(fr.run(RootScript.Verb.RESET_DATA), "session")
+        File(fr.stage, "guest_props.boot").delete()
+        assertEquals(before, fr.snapshot())
+        // data is a link: refused, and where it points is untouched.
+        val target = File(fr.root, "data/local/tmp/oneos_target").apply { mkdirs(); File(this, "keep").writeText("k\n") }
+        File(fr.stage, "data").deleteRecursively()
+        java.nio.file.Files.createSymbolicLink(File(fr.stage, "data").toPath(), target.toPath())
+        refused(fr.run(RootScript.Verb.RESET_DATA), "link")
+        assertEquals("k\n", File(target, "keep").readText())
+        assertTrue(java.nio.file.Files.isSymbolicLink(File(fr.stage, "data").toPath()))
+        assertTrue(RootScript.problems(RootScript.Verb.RESET_DATA, listOf("x")).isNotEmpty())
+        assertEquals(emptyList<String>(), RootScript.problems(RootScript.Verb.RESET_DATA, emptyList()))
     }
 
     /** 0.4.10: restore puts a set-aside stage back and keeps the one set up now as another old copy. */
@@ -840,6 +956,38 @@ class StageScriptTest {
     }
 
     /**
+     * 0.5.10: the first Find X9 Ultra IN build is retired for its 1105 build. A stage whose ColorOS data that build made
+     * may be kept when its phone is set up with the 1105 build (as an update would), and for no other image.
+     */
+    @Test
+    fun aRetiredFindX9UInStageKeepsItsDataForThe1105BuildOnly() = eachShell { fr ->
+        val s = Stager(fr, Profiles.S_ULTRA_8850, Images.ID_FIND_X9U_IN_1105)
+        assertEquals(PackageSets.X9U_IN_1105_SULTRA, s.set)
+        s.prepare()
+        val marker = File(fr.stage, StageMarker.FILE_NAME)
+        val m = StageMarker.parse(marker.readText())!!
+        // The stage as the retired build left it, with its ColorOS guest data.
+        marker.writeText(StageMarker(4, "s-ultra-8850", Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, m.createdEpoch).toJson())
+        File(fr.stage, "data/system").mkdirs()
+        File(fr.stage, "data/system/packages.xml").writeText("com.oplus.launcher com.coloros.gallery3d")
+        // Another image of the same phone: refused, the stage is unchanged.
+        val kodiak = Stager(fr, Profiles.S_ULTRA_8850, Images.ID_PIXEL_KODIAK)
+        val before = fr.snapshot()
+        refused(kodiak.begin("keep"), "guest data is from coloros17-findx9u-in, not pixel11pro-kodiak")
+        assertEquals(before, fr.snapshot())
+        // The other way round (1105 data for the retired build) is never kept: the pair is not taken by the phone at all,
+        // and no other image's data moves to 1105 either.
+        marker.writeText(StageMarker(4, "s-ultra-8850", Images.ID_PIXEL_KODIAK, PackageSets.ID_PIXEL_SULTRA, m.createdEpoch).toJson())
+        refused(s.begin("keep"), "guest data is from pixel11pro-kodiak, not coloros17-findx9u-in-1105")
+        refused(fr.run(RootScript.Verb.BEGIN, "keep", "s-ultra-8850", Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, "4"), "does not run coloros17-findx9u-in")
+        // Back to the retired build's own marker: now the 1105 build keeps it.
+        marker.writeText(StageMarker(4, "s-ultra-8850", Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, m.createdEpoch).toJson())
+        // The 1105 build: kept.
+        ok(s.begin("keep"))
+        assertTrue(File(fr.stage, "data/system/packages.xml").isFile)
+    }
+
+    /**
      * Switching the Fold's stage between the ColorOS and the Pixel set (keep, no guest data yet): finish moves
      * every file the new set does not carry to the attic, so guest_prepare.sh can never use another set's
      * vold_patched, oneos-telephony.* or OneOSGuest.apk, or ColorOS's surfaceflinger_patched and oplus jars.
@@ -904,10 +1052,10 @@ class StageScriptTest {
         fr.props["ro.soc.model"] = "SM8750"
         fr.writeProps()
         val s = Stager(fr, Profiles.S_8750)
-        assertEquals(PackageSets.X9U_IN_SULTRA, s.set)
+        assertEquals(PackageSets.X9U_IN_1105_SULTRA, s.set)
         s.prepare()
         val m = StageMarker.parse(File(fr.stage, StageMarker.FILE_NAME).readText())!!
-        assertEquals(StageMarker(4, "s-8750", Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, m.createdEpoch), m)
+        assertEquals(StageMarker(4, "s-8750", Images.ID_FIND_X9U_IN_1105, PackageSets.ID_X9U_IN_1105_SULTRA, m.createdEpoch), m)
         assertEquals(SessionEnv.generate(Profiles.S_8750), File(fr.stage, "session.env").readText())
         refused(s.launch(), "test root: every launch check passed")
         // The same stage on an S25 Ultra, or on an S25 with another codename: refused.
@@ -921,8 +1069,8 @@ class StageScriptTest {
         // Its pairs are exactly the S Ultra's: never the Fold's Find N6 or Pixel image; the IN build
         // (0.3.3-0.3.6, again from 0.4.11) with its own set only.
         refused(fr.run(RootScript.Verb.BEGIN, "keep", "s-8750", Images.ID_PIXEL_YOGI, PackageSets.ID_PIXEL_F8U, "4"), "does not run pixel11fold-yogi")
-        refused(fr.run(RootScript.Verb.BEGIN, "keep", "s-8750", Images.ID_FIND_X9U_IN, PackageSets.ID_PIXEL9_SULTRA, "4"), "pixel9-sultra is not the file set of coloros17-findx9u-in")
-        assertEquals(PackageSets.X9U_IN_SULTRA, Stager(fr, Profiles.S_8750, Images.ID_FIND_X9U_IN).set)
+        refused(fr.run(RootScript.Verb.BEGIN, "keep", "s-8750", Images.ID_FIND_X9U_IN_1105, PackageSets.ID_PIXEL9_SULTRA, "4"), "pixel9-sultra is not the file set of coloros17-findx9u-in")
+        assertEquals(PackageSets.X9U_IN_1105_SULTRA, Stager(fr, Profiles.S_8750, Images.ID_FIND_X9U_IN_1105).set)
         refused(fr.run(RootScript.Verb.BEGIN, "keep", "s-8750", Images.ID_FIND_N6, PackageSets.ID_N6_F8U, "4"), "does not run coloros17-findn6")
     }
 
@@ -946,7 +1094,7 @@ class StageScriptTest {
         refused(s.launch(), "is not a SM-F966")
         // Never the Pixel image (it needs SVE) nor the S Ultras' Find X9 Ultra image.
         refused(fr.run(RootScript.Verb.BEGIN, "keep", "f7", Images.ID_PIXEL_YOGI, PackageSets.ID_PIXEL_F8U, "4"), "does not run pixel11fold-yogi")
-        refused(fr.run(RootScript.Verb.BEGIN, "keep", "f7", Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, "4"), "does not run coloros17-findx9u-in")
+        refused(fr.run(RootScript.Verb.BEGIN, "keep", "f7", Images.ID_FIND_X9U_IN_1105, PackageSets.ID_X9U_IN_1105_SULTRA, "4"), "does not run coloros17-findx9u-in")
     }
 
     /** 0.4.10: the Galaxy S25+ (SM-S936, pa2q, SM8750) takes the S25's Find X9 Ultra set, never a Pixel or Fold image. */
@@ -957,10 +1105,10 @@ class StageScriptTest {
         fr.props["ro.soc.model"] = "SM8750"
         fr.writeProps()
         val s = Stager(fr, Profiles.S_PLUS_8750)
-        assertEquals(PackageSets.X9U_IN_SULTRA, s.set)
+        assertEquals(PackageSets.X9U_IN_1105_SULTRA, s.set)
         s.prepare()
         val m = StageMarker.parse(File(fr.stage, StageMarker.FILE_NAME).readText())!!
-        assertEquals(StageMarker(4, "s-plus-8750", Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, m.createdEpoch), m)
+        assertEquals(StageMarker(4, "s-plus-8750", Images.ID_FIND_X9U_IN_1105, PackageSets.ID_X9U_IN_1105_SULTRA, m.createdEpoch), m)
         refused(s.launch(), "test root: every launch check passed")
         refused(fr.run(RootScript.Verb.BEGIN, "keep", "s-plus-8750", Images.ID_PIXEL_KODIAK, PackageSets.ID_PIXEL_SULTRA, "4"), "does not run pixel11pro-kodiak")
         refused(fr.run(RootScript.Verb.BEGIN, "keep", "s-plus-8750", Images.ID_FIND_N6, PackageSets.ID_N6_F8U, "4"), "does not run coloros17-findn6")
@@ -988,7 +1136,24 @@ class StageScriptTest {
         fr.props["ro.product.model"] = "SM-F976B"
         fr.writeProps()
         refused(n6.launch(), "is not a SM-F971")
-        refused(fr.run(RootScript.Verb.BEGIN, "keep", "f8", Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, "4"), "does not run coloros17-findx9u-in")
+        refused(fr.run(RootScript.Verb.BEGIN, "keep", "f8", Images.ID_FIND_X9U_IN_1105, PackageSets.ID_X9U_IN_1105_SULTRA, "4"), "does not run coloros17-findx9u-in")
+    }
+
+    @Test
+    fun galaxyZFold8StagesTheOneUi95Payloads() = eachShell { fr ->
+        fr.props["ro.product.model"] = "SM-F971B"
+        fr.props["ro.product.device"] = "h8q"
+        fr.props["ro.soc.model"] = "SM8850"
+        fr.writeProps()
+        val oneUi = Stager(fr, Profiles.FOLD8, Images.ID_ONEUI95)
+        // 0.5.35: the Fold8's own One UI 9.5 set, with Josh's Fold8 files (pull request #328).
+        assertEquals(PackageSets.ONEUI95_F8, oneUi.set)
+        oneUi.prepare()
+        val stageFiles = File(fr.stage, "files.sha256").readText()
+        for (name in oneUi.set.names) {
+            assertArrayEquals(name, oneUi.files.getValue(name), File(fr.stage, name).readBytes())
+            assertTrue(name, stageFiles.lineSequence().any { it.endsWith("  $name") })
+        }
     }
 
     /**
@@ -1025,8 +1190,8 @@ class StageScriptTest {
                 fr.props["ro.soc.model"] = p.socModel
                 fr.writeProps()
                 val s = Stager(fr, p)
-                assertEquals(p.id, PackageSets.X9U_IN_SULTRA, s.set)
-                assertEquals(p.id, PackageSets.X9U_IN_SULTRA, Stager(fr, p, Images.ID_FIND_X9U_IN).set)
+                assertEquals(p.id, PackageSets.X9U_IN_1105_SULTRA, s.set)
+                assertEquals(p.id, PackageSets.X9U_IN_1105_SULTRA, Stager(fr, p, Images.ID_FIND_X9U_IN_1105).set)
                 if (p.choice(Images.ID_PIXEL_KODIAK) != null) {
                     assertEquals(p.id, PackageSets.PIXEL_SULTRA, Stager(fr, p, Images.ID_PIXEL_KODIAK).set)
                 } else {
@@ -1035,7 +1200,7 @@ class StageScriptTest {
                 refused(fr.run(RootScript.Verb.BEGIN, "keep", p.id, Images.ID_FIND_N6, PackageSets.ID_N6_F8U, "4"), "does not run coloros17-findn6")
                 s.prepare()
                 val m = StageMarker.parse(File(fr.stage, StageMarker.FILE_NAME).readText())!!
-                assertEquals(StageMarker(4, p.id, Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, m.createdEpoch), m)
+                assertEquals(StageMarker(4, p.id, Images.ID_FIND_X9U_IN_1105, PackageSets.ID_X9U_IN_1105_SULTRA, m.createdEpoch), m)
                 refused(s.launch(), "test root: every launch check passed")
             }
         }
@@ -1066,9 +1231,9 @@ class StageScriptTest {
         val s = Stager(fr, Profiles.F8U, Images.ID_PIXEL_YOGI)
         // begin: a ColorOS set with the Pixel image on the Fold; an image the phone does not take.
         refused(s.begin(setId = PackageSets.ID_N6_F8U), "n6-f8u is not the file set of pixel11fold-yogi on f8u")
-        refused(s.begin(setId = PackageSets.ID_X9U_IN_SULTRA), "is not the file set")
+        refused(s.begin(setId = PackageSets.ID_X9U_IN_1105_SULTRA), "is not the file set")
         refused(fr.run(RootScript.Verb.BEGIN, "new", "s-ultra-8850", Images.ID_PIXEL_YOGI, PackageSets.ID_PIXEL_F8U, "4"), "does not run pixel11fold-yogi")
-        refused(fr.run(RootScript.Verb.BEGIN, "new", "f8u", Images.ID_FIND_X9U_IN, PackageSets.ID_X9U_IN_SULTRA, "4"), "does not run coloros17-findx9u-in")
+        refused(fr.run(RootScript.Verb.BEGIN, "new", "f8u", Images.ID_FIND_X9U_IN_1105, PackageSets.ID_X9U_IN_1105_SULTRA, "4"), "does not run coloros17-findx9u-in")
         refused(fr.run(RootScript.Verb.BEGIN, "new", "f8u", "coloros17-findx9u-in", "x9u-in-f8u", "4"), "does not run coloros17-findx9u-in")
         assertFalse(File(fr.stage, "incoming/plan").exists())
         // finish with another set than begin's.
@@ -1089,7 +1254,7 @@ class StageScriptTest {
         val mk = File(fr.stage, StageMarker.FILE_NAME)
         for (bad in listOf(
             StageMarker(4, "f8u", Images.ID_PIXEL_YOGI, PackageSets.ID_N6_F8U, 1),
-            StageMarker(4, "f8u", Images.ID_PIXEL_YOGI, PackageSets.ID_X9U_IN_SULTRA, 1),
+            StageMarker(4, "f8u", Images.ID_PIXEL_YOGI, PackageSets.ID_X9U_IN_1105_SULTRA, 1),
             StageMarker(4, "f8u", Images.ID_PIXEL_YOGI, null, 1),
         )) {
             mk.writeText(bad.toJson())
@@ -1280,8 +1445,8 @@ class StageScriptTest {
             Shipped.rootScriptText.substringAfter("\nIMAGES_GMS=\"").substringBefore("\"\n"),
         )
         eachShell { fr ->
-            val s = Stager(fr, Profiles.S_ULTRA_8850, Images.ID_FIND_X9U_IN)
-            assertEquals(PackageSets.X9U_IN_SULTRA, s.set)
+            val s = Stager(fr, Profiles.S_ULTRA_8850, Images.ID_FIND_X9U_IN_1105)
+            assertEquals(PackageSets.X9U_IN_1105_SULTRA, s.set)
             s.prepare()
             val env = File(fr.stage, "session.env")
             assertTrue(env.readLines().contains("ONEOS_GUEST_HIDE_GMS=0"))
@@ -1441,7 +1606,7 @@ class StageScriptTest {
         File(fr.legacy, "bin/oneos_root.sh").writeBytes(fr.script)
         stays(s.begin("keep"), "cannot be renamed")
         stays(s.begin("keep"), "something is mounted")
-        stays(s.launch(), "restart the tablet first")
+        stays(s.launch(), "restart the phone first")
         stays(fr.run(RootScript.Verb.RECOVER), "cannot be renamed")
         fr.mountinfo(emptyList())
         val other = File(fr.root, "proc/4242").apply { mkdirs() }
@@ -1546,6 +1711,66 @@ class StageScriptTest {
         assertTrue(File(fr.stage, "bin/oneos_root.sh").isFile)
         assertTrue(java.nio.file.Files.isSymbolicLink(fr.legacy.toPath()))
         assertTrue(other.list()!!.isEmpty())
+    }
+
+    @Test
+    fun fullLogsChoiceIsWrittenOnlyAfterLaunchChecks() = eachShell { fr ->
+        val s = Stager(fr)
+        s.prepare()
+        val env = File(fr.stage, "session.env")
+        assertTrue(env.readLines().contains("ONEOS_FULL_LOGS=1"))
+        refused(s.launch(fullLogs = "0"), "test root: every launch check passed")
+        assertTrue(env.readLines().contains("ONEOS_FULL_LOGS=0"))
+        // The 8-word launch (no fullLogs) still means on.
+        refused(s.launch(), "test root: every launch check passed")
+        assertTrue(env.readLines().contains("ONEOS_FULL_LOGS=1"))
+        refused(s.launch(fullLogs = "1"), "test root: every launch check passed")
+        assertTrue(env.readLines().contains("ONEOS_FULL_LOGS=1"))
+        val before = env.readText()
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { s.launch(fullLogs = "2") }
+        assertEquals(before, env.readText())
+        assertTrue(RootScript.problems(RootScript.Verb.LAUNCH, listOf("session", "4", "0123456789abcdef", "0", "1", "0", "0", "0", "2")).isNotEmpty())
+        assertTrue(RootScript.problems(RootScript.Verb.LAUNCH, listOf("session", "4", "0123456789abcdef", "0", "1", "0", "0", "0", "0")).isEmpty())
+    }
+
+    @Test
+    fun shareFilesChoiceIsWrittenOnlyAfterLaunchChecks() = eachShell { fr ->
+        val s = Stager(fr)
+        s.prepare()
+        val env = File(fr.stage, "session.env")
+        assertTrue(env.readLines().contains("ONEOS_SHARE_FILES=0"))
+        refused(s.launch(shareFiles = "1"), "test root: every launch check passed")
+        assertTrue(env.readLines().contains("ONEOS_SHARE_FILES=1"))
+        // The shorter launches (no shareFiles) still mean off.
+        refused(s.launch(), "test root: every launch check passed")
+        assertTrue(env.readLines().contains("ONEOS_SHARE_FILES=0"))
+        val before = env.readText()
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { s.launch(shareFiles = "2") }
+        assertEquals(before, env.readText())
+        assertTrue(RootScript.problems(RootScript.Verb.LAUNCH, listOf("session", "4", "0123456789abcdef", "0", "1", "0", "0", "0", "1", "2")).isNotEmpty())
+        assertTrue(RootScript.problems(RootScript.Verb.LAUNCH, listOf("session", "4", "0123456789abcdef", "0", "1", "0", "0", "0", "1", "1")).isEmpty())
+    }
+
+    @Test
+    fun mediaChipChoiceIsScopedToOneUi95() = eachShell { fr ->
+        val s = Stager(fr)
+        s.prepare()
+        val launch = listOf("session", s.code, "0123456789abcdef", "0", "1", "0", "0", "0", "1", "0")
+        val verb = RootScript.Verb.LAUNCH
+        assertTrue(RootScript.problems(verb, launch + "2").isNotEmpty())
+        refused(fr.run(verb, *(launch + "0").toTypedArray()), "the media chip option is unavailable")
+        refused(fr.run(verb, *(launch + "1").toTypedArray()), "test root: every launch check passed")
+
+        Stager(fr, Profiles.S_ULTRA_8850, Images.ID_ONEUI95).prepare("aside")
+        refused(fr.run(verb, *(launch + "0").toTypedArray()), "test root: every launch check passed")
+        refused(fr.run(verb, *launch.toTypedArray()), "test root: every launch check passed")
+
+        fr.props["ro.product.model"] = "SM-F971B"
+        fr.props["ro.product.device"] = "h8q"
+        fr.props["ro.soc.model"] = "SM8850"
+        fr.writeProps()
+        Stager(fr, Profiles.FOLD8, Images.ID_ONEUI95).prepare("aside")
+        refused(fr.run(verb, *(launch + "0").toTypedArray()), "test root: every launch check passed")
     }
 
     @Test
@@ -1737,6 +1962,52 @@ class StageScriptTest {
         assertTrue(File(dir, "$other/apk/base.apk").isFile)
     }
 
+    /** debloat (0.5.32): a good list is written whole (root's, 0644); an empty one removes it; a bad line writes nothing. */
+    @Test
+    fun debloatWritesTheListOrNothing() = eachShell { fr ->
+        val s = Stager(fr)
+        s.prepare()
+        val list = File(fr.stage, "debloat.list")
+        fun send(text: String) = text.toByteArray().let { fr.run(RootScript.Verb.DEBLOAT, it.size.toString(), stdin = it) }
+        val good = "org.example.ads\t/system/app/Ads\norg.example.cloud\t/my_product/apps_extension/X/SimSwitchFirstTime/app/Cloud_v1.2\n"
+        val r = send(good)
+        s.ok(r)
+        assertEquals("debloat 2", r.reply.ok)
+        assertEquals(good, list.readText())
+        assertEquals("644", fr.mode(list))
+        assertFalse(File(fr.stage, "incoming/debloat.part").exists())
+        assertFalse(File(fr.stage, "debloat.new").exists())
+        // Bad lines: nothing is replaced.
+        for (bad in listOf(
+            "org.example.ads\t/product/overlay\n",
+            "org.example.ads\t/my_product/priv-app\n",
+            "org.example.ads\t/system/app/../priv-app/X\n",
+            "org.example.ads\tsystem/app/Ads\n",
+            "notapackage\t/system/app/Ads\n",
+            "org.example.ads /system/app/Ads\n",
+            "org.example.ads\t/system/app/Ads\textra\n",
+            "org.example.ads\t/system/app/Ads\n\norg.example.b\t/system/app/B\n",
+            (1..601).joinToString("") { "org.example.a$it\t/system/app/A$it\n" },
+        )) {
+            val rb = send(bad)
+            assertEquals("expected a refusal for [$bad]:\n$rb", RootScript.EXIT_REFUSED, rb.exit)
+            assertEquals(good, list.readText())
+            assertFalse(File(fr.stage, "incoming/debloat.part").exists())
+        }
+        assertTrue(RootScript.problems(RootScript.Verb.DEBLOAT, listOf("x")).isNotEmpty())
+        assertEquals(RootScript.EXIT_USAGE, fr.run(RootScript.Verb.DEBLOAT, "262145", stdin = ByteArray(0)).exit)
+        // Restore all: an empty list removes the file.
+        val empty = send("")
+        s.ok(empty)
+        assertEquals("debloat 0", empty.reply.ok)
+        assertFalse(list.exists())
+        s.ok(send(good))
+        // A running session refuses it and keeps the list.
+        File(fr.stage, "persist_session.active").writeText("format=2\nboot_id=11111111-2222-3333-4444-555555555555\n")
+        refused(send(""), "a session is starting or running")
+        assertEquals(good, list.readText())
+    }
+
     /** bring-catalog: a good catalog is written whole; a bad line writes nothing; a session refuses it. */
     @Test
     fun bringCatalogWritesTheCatalogOrNothing() = eachShell { fr ->
@@ -1825,6 +2096,32 @@ class StageScriptTest {
         s.ok(bring(fr, "org.example.gone"))
         assertFalse(File(dir, ".aside").exists())
         assertEquals("in again", File(dir, "$chat/ce/login").readText())
+    }
+
+    /** 0.5.31: while a session runs the bridges cover One UI's folders; bring-add reads One UI's own through the switch's read-only view. */
+    @Test
+    fun bringAddDuringASessionReadsOneUiThroughTheView() = eachShell { fr ->
+        val s = Stager(fr)
+        s.prepare()
+        val chat = "org.example.chat"
+        s.ok(catalog(fr, catalogLine(chat)))
+        File(fr.stage, "persist_session.active").writeText("format=2\nboot_id=11111111-2222-3333-4444-555555555555\n")
+        File(fr.stage, "guest_mntns").writeText("mnt:[4026535178]\n")
+        // Without the view (an older switch): the bridged folders are the guest's, and the app is not there.
+        refused(fr.run(RootScript.Verb.BRING_ADD, chat), "was not brought: not an installed user app")
+        val v = File(fr.root, "mnt/oneos_oneui")
+        File(v, "app/~~ab==/$chat-xy==").mkdirs()
+        File(v, "app/~~ab==/$chat-xy==/base.apk").writeText("apk")
+        File(v, "data/$chat").mkdirs()
+        File(v, "data/$chat/login").writeText("from One UI")
+        File(v, "user_de/0/$chat").mkdirs()
+        val before = fr.listing(v)
+        val r = fr.run(RootScript.Verb.BRING_ADD, chat)
+        s.ok(r)
+        val dir = File(fr.stage, "data/oneos_bring")
+        assertEquals("from One UI", File(dir, "$chat/ce/login").readText())
+        assertTrue(File(dir, "$chat/apk/base.apk").isFile || File(dir, "$chat/apk").list()!!.isNotEmpty())
+        assertEquals(before, fr.listing(v))
     }
 
     /** bring-status (build 104): read only; what waits, what the guest did with it, and what is newer on One UI. */
@@ -1960,7 +2257,48 @@ class StageScriptTest {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { fr.run(RootScript.Verb.BRING_CLEAR, "x") }
     }
 
-    /** Only installed user apps (an APK under data/app): never a system app's path, a link, or a path that climbs. */
+    @Test
+    fun bringCopiesSystemApksOfflineAndFromTheHostSnapshot() = eachShell { fr ->
+        val stager = Stager(fr)
+        stager.prepare()
+        val pkg = "org.example.systemapp"
+        val updated = "org.example.updated"
+        val privileged = "org.example.privileged"
+        val path = "/system/priv-app/Example/Example.apk"
+        val updatedPath = "/data/app/~~token==/$updated-token==/base.apk"
+        File(fr.root, path).apply { parentFile.mkdirs(); writeText("host base") }
+        File(fr.root, "/system/priv-app/Example/split_config.apk").writeText("host split")
+        val rows = File(fr.root, "pm_system").apply {
+            writeText("package:$path=$pkg uid:12345\npackage:$path=$privileged uid:1000\npackage:$updatedPath=$updated uid:12346\n")
+        }
+        val staged = File(fr.stage, "data/oneos_bring")
+        File(fr.root, updatedPath).apply { parentFile.mkdirs(); writeText("host update before handoff") }
+        fr.hostCe(pkg).apply { mkdirs(); resolve("settings").writeText("host system data") }
+        val collected = bring(fr, pkg, privileged)
+        stager.ok(collected)
+        assertEquals("bring-collect 1", collected.reply.ok)
+        assertEquals("host base", File(staged, "$pkg/apk/Example.apk").readText())
+        assertEquals("host split", File(staged, "$pkg/apk/split_config.apk").readText())
+        assertFalse(File(staged, "$pkg/ce").exists())
+        assertTrue(File(staged, "$pkg/system").isFile)
+        assertFalse(File(staged, privileged).exists())
+        stager.ok(catalog(fr, "$pkg\tSystem App\t-\tsystem", "$updated\tUpdated App\t-\tsystem"))
+        assertEquals("600", fr.mode(File(fr.stage, "bring-system-apps")))
+
+        // After handoff the running package manager cannot resolve host packages.
+        assertTrue(rows.delete())
+        File(fr.stage, "persist_session.active").writeText("format=2\nboot_id=11111111-2222-3333-4444-555555555555\n")
+        val view = File(fr.root, "mnt/oneos_oneui")
+        File(view, "data").mkdirs()
+        File(view, updatedPath.removePrefix("/data/")).apply { parentFile.mkdirs(); writeText("host view update") }
+        File(fr.root, updatedPath).writeText("guest update")
+        stager.ok(fr.run(RootScript.Verb.BRING_ADD, pkg))
+        stager.ok(fr.run(RootScript.Verb.BRING_ADD, updated))
+        assertEquals("host view update", File(staged, "$updated/apk/base.apk").readText())
+        assertFalse(File(staged, "$updated/ce").exists())
+    }
+
+    /** An unverified system path, a link, or a path that climbs cannot be brought. */
     @Test
     fun bringSkipsWhatIsNotAnInstalledUserApp() = eachShell { fr ->
         val s = Stager(fr)
@@ -2010,5 +2348,141 @@ class StageScriptTest {
         assertTrue(l.lines().contains("set -- begin new f8u coloros17-findn6 n6-f8u 4"))
         assertFalse(Regex("@[A-Z]+@").containsMatchIn(l))
         assertTrue(l.lines().containsAll(listOf("S=/data/local/tmp/oneos", "L=/data/local/tmp/lineage_stage")))
+    }
+
+    /** 0.5.10: an app's kernel tool (libtimer.so) is turned off only while it runs, and back on only when OneOS turned it off. */
+    @Test
+    fun toolAppOffAndOnTouchOnlyTheRunningToolsApp() = eachShell { fr ->
+        val s = Stager(fr)
+        s.prepare()
+        val pkg = "com.roottimer.app"
+        val log = File(fr.root, "pm_log")
+        refused(fr.run(RootScript.Verb.TOOL_APP, "off", pkg), "runs no kernel tool")
+        refused(fr.run(RootScript.Verb.TOOL_APP, "on", pkg), "did not turn")
+        assertFalse(log.exists())
+        val proc = File(fr.root, "proc/4242").apply { mkdirs() }
+        java.nio.file.Files.createSymbolicLink(File(proc, "exe").toPath(), File("/data/app/~~ab==/$pkg-xy==/lib/arm64/libtimer.so").toPath())
+        // 0.5.19: the program file itself (so nothing outside the app can start it while the app is off).
+        val lib = File(fr.root, "data/app/~~ab==/$pkg-xy==/lib/arm64/libtimer.so").apply { parentFile.mkdirs(); writeText("tool") }
+        java.nio.file.Files.setPosixFilePermissions(lib.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"))
+        // Another app's tool running is not this one's.
+        refused(fr.run(RootScript.Verb.TOOL_APP, "off", "com.other.app"), "runs no kernel tool")
+        ok(fr.run(RootScript.Verb.TOOL_APP, "off", pkg))
+        assertEquals("disable-user --user 0 $pkg\n", log.readText())
+        assertEquals("---------", java.nio.file.attribute.PosixFilePermissions.toString(java.nio.file.Files.getPosixFilePermissions(lib.toPath())))
+        assertEquals("$pkg 755 /data/app/~~ab==/$pkg-xy==/lib/arm64/libtimer.so\n", File(fr.stage, "tool_app_files").readText())
+        assertEquals("$pkg\n", File(fr.stage, "tool_apps").readText())
+        val list = fr.run(RootScript.Verb.TOOL_APP, "list")
+        ok(list)
+        assertEquals(listOf("tool_app $pkg"), list.reply.results)
+        ok(fr.run(RootScript.Verb.TOOL_APP, "on", pkg))
+        assertEquals("disable-user --user 0 $pkg\nenable --user 0 $pkg\n", log.readText())
+        assertEquals("", File(fr.stage, "tool_apps").readText())
+        assertEquals("rwxr-xr-x", java.nio.file.attribute.PosixFilePermissions.toString(java.nio.file.Files.getPosixFilePermissions(lib.toPath())))
+        assertEquals("", File(fr.stage, "tool_app_files").readText())
+        refused(fr.run(RootScript.Verb.TOOL_APP, "on", pkg), "did not turn")
+        assertTrue(RootScript.problems(RootScript.Verb.TOOL_APP, listOf("off", "x; rm -rf /")).isNotEmpty())
+        assertTrue(RootScript.problems(RootScript.Verb.TOOL_APP, listOf("wipe", pkg)).isNotEmpty())
+        assertEquals(emptyList<String>(), RootScript.problems(RootScript.Verb.TOOL_APP, listOf("off", pkg)))
+        assertEquals(emptyList<String>(), RootScript.problems(RootScript.Verb.TOOL_APP, listOf("list")))
+    }
+
+    /**
+     * Tester builds (-Poneos.a17OnA16=true: app/build.gradle.kts ships this script with ONEOS_A17_ON_A16=1): One UI 9.5
+     * on a phone still on One UI 8 (SDK 36), whose set reads the installd codes at runtime (RUNTIME_CODES). The
+     * shipped script refuses the pair; the tester copy prepares and launches it with One UI 8.0's and 8.5's tables,
+     * and still refuses another Android 17 system on that phone.
+     */
+    @Test
+    fun oneUi95OnOneUi8OnlyInTheTesterScript() {
+        val shipped = Shipped.rootScript.readBytes()
+        val testerScript = Shipped.rootScriptText.replace("\nONEOS_A17_ON_A16=0\n", "\nONEOS_A17_ON_A16=1\n").toByteArray()
+        assertFalse(shipped.contentEquals(testerScript))
+        val tester = Profiles.withOneUi95OnA16(Profiles.STABLE)
+        val patches = Shipped.installdFixture.parentFile
+        val a85 = File(patches, "host_installd_a16.txt").readText()
+        val runtimeCodes = Regex("""(?m)^RUNTIME_CODES="([^"]*)"$""").find(Shipped.rootScriptText)!!.groupValues[1]
+        fun phone(fr: FakeRoot, model: String, device: String, soc: String) {
+            fr.props["ro.product.model"] = model
+            fr.props["ro.product.device"] = device
+            fr.props["ro.soc.model"] = soc
+            fr.props["ro.build.version.sdk"] = "36"
+            fr.writeProps()
+        }
+        /** Stages [s] with a guards.txt that has RUNTIME_CODES and the phone table [installd]; the verb results. */
+        fun stage(fr: FakeRoot, s: Stager, installd: String): List<FakeRoot.Run> {
+            val out = mutableListOf(s.begin())
+            for (n in s.files.keys) {
+                out += if (n == "guards.txt") s.receive(n, "# a set's guards\n$runtimeCodes\n".toByteArray()) else s.receive(n)
+            }
+            out += s.receiveRaw()
+            val t = InstalldTableFormat.write(
+                fr.props.getValue("ro.build.fingerprint"), "/system/framework/framework.jar", Hashes.sha256(fr.frameworkJar),
+                InstalldTableFormat.parseLegacy(installd),
+            ).toByteArray()
+            out += fr.run(RootScript.Verb.TABLE, t.size.toString(), stdin = t)
+            out += s.env()
+            out += s.finish()
+            return out
+        }
+        val s22u = tester.first { it.id == Profiles.S_ULTRA_8450.id }
+        // The shipped script: the S22 Ultra does not run One UI 9.5.
+        eachShell(shipped) { fr ->
+            phone(fr, "SM-S908B", "b0q", "SM8450")
+            refused(Stager(fr, s22u, Images.ID_ONEUI95).begin(), "does not run")
+        }
+        // One UI 8.0's table (S22 Ultra, BP2A), core/model's test fixture.
+        val a80 = File("../model/src/test/resources/host_installd_oneui80.txt").readText()
+        for (installd in listOf(a85, a80)) eachShell(testerScript) { fr ->
+            phone(fr, "SM-S908B", "b0q", "SM8450")
+            val s = Stager(fr, s22u, Images.ID_ONEUI95)
+            for (r in stage(fr, s, installd)) s.ok(r)
+            refused(s.launch(), "test root: every launch check passed")
+            // On a One UI 9 phone (SDK 37) the One UI 8 set is not its file set (0.5.57: root routes oneui95-a16 to SDK 36
+            // phones only): refused before the installd check, as in every build.
+            fr.props["ro.build.version.sdk"] = "37"
+            fr.writeProps()
+            refused(s.launch(), "not its file set")
+        }
+        // The Galaxy A56 on One UI 8.5 in the tester build: One UI 9.5 launches, its usual Android 17 system does not.
+        eachShell(testerScript) { fr ->
+            phone(fr, "SM-A566B", "a56x", "s5e8855")
+            val color = Stager(fr, Profiles.A56)
+            val runs = stage(fr, color, a85)
+            for (r in runs.dropLast(3)) color.ok(r)
+            refused(runs[runs.size - 3], "installd table differs")
+        }
+        eachShell(testerScript) { fr ->
+            phone(fr, "SM-A566B", "a56x", "s5e8855")
+            val color = Stager(fr, Profiles.A56)
+            for (r in stage(fr, color, File(patches, "host_installd.txt").readText())) color.ok(r)
+            refused(color.launch(), "Android SDK 36, the image is 37")
+        }
+        // 0.5.51's ColorOS testing APK: ColorOS 17 on an S22 Ultra held on One UI 8 takes One UI 8.0's and 8.5's tables
+        // (tester abhera, 11-26: refused "installd table differs" at Get app installs ready).
+        val s22uColor = Profiles.withColorOsOnA16(tester).first { it.id == Profiles.S_ULTRA_8450.id }
+        for (installd in listOf(a85, a80)) eachShell(testerScript) { fr ->
+            phone(fr, "SM-S908B", "b0q", "SM8450")
+            val s = Stager(fr, s22uColor, Images.ID_FIND_X9U_IN_1105)
+            for (r in stage(fr, s, installd)) s.ok(r)
+            refused(s.launch(), "test root: every launch check passed")
+        }
+        // 0.5.57's Evolution X testing APK (-Poneos.aospOnA16=true: ONEOS_AOSP_ON_A16=1 too): Evolution X with evox-a16 on
+        // the S22 Ultra held on One UI 8 prepares and launches with One UI 8.0's and 8.5's tables; the a17OnA16-only copy
+        // refuses it.
+        val aospScript = Shipped.rootScriptText.replace("\nONEOS_A17_ON_A16=0\n", "\nONEOS_A17_ON_A16=1\n")
+            .replace("\nONEOS_AOSP_ON_A16=0\n", "\nONEOS_AOSP_ON_A16=1\n").toByteArray()
+        val s22uEvox = Profiles.withAospOnA16(tester).first { it.id == Profiles.S_ULTRA_8450.id }
+        assertEquals(PackageSets.ID_EVOX_A16, s22uEvox.choice(Images.ID_EVOX_GARNET)?.packageSetId)
+        for (installd in listOf(a85, a80)) eachShell(aospScript) { fr ->
+            phone(fr, "SM-S908B", "b0q", "SM8450")
+            val s = Stager(fr, s22uEvox, Images.ID_EVOX_GARNET)
+            for (r in stage(fr, s, installd)) s.ok(r)
+            refused(s.launch(), "test root: every launch check passed")
+        }
+        eachShell(testerScript) { fr ->
+            phone(fr, "SM-S908B", "b0q", "SM8450")
+            refused(Stager(fr, s22uEvox, Images.ID_EVOX_GARNET).begin(), "")
+        }
     }
 }

@@ -59,6 +59,10 @@ object SessionEnv {
     /** 1: answer Knox's edmnativehelper while the guest runs, so a camera open is not 5 s late (oneos_switch.sh); experimental. */
     const val EDM_STUB = "ONEOS_GUEST_EDM_STUB"
     const val VERBOSE_BOOT = "ONEOS_VERBOSE_BOOT"
+    /** 1: the session's whole logcat capture (oneos_switch.sh, up to 800 MiB); 0: only the short logs (Advanced / Settings, Full session logs). */
+    const val FULL_LOGS = "ONEOS_FULL_LOGS"
+    /** 1: One UI's DCIM, Pictures, Download, Documents, Movies and Music shown inside the guest (guest_start.sh); 0: each system keeps its own storage (Settings, Share my files). */
+    const val SHARE_FILES = "ONEOS_SHARE_FILES"
 
     /** How the return brings One UI back: always in place, with the reboot as its failsafe (return_to_oneui.sh). */
     const val RETURN_MODE = "ONEOS_RETURN_MODE"
@@ -71,7 +75,7 @@ object SessionEnv {
         "ONEOS_WALLPAPER_PROBE" to Regex("0"),
         "ONEOS_RECORD" to Regex("0"),
         "ONEOS_LOGCAT" to Regex("1"),
-        "ONEOS_GUEST_FORM" to Regex("fold|phone"),
+        "ONEOS_GUEST_FORM" to Regex("fold|phone|tablet"),
         "ONEOS_GUEST_FOLD" to Regex("layout|off"),
         "ONEOS_COVER_TSP" to Regex("[01]"),
         "ONEOS_GUEST_FOLD_CONTINUE" to Regex("[01]"),
@@ -83,6 +87,8 @@ object SessionEnv {
         SEC_IMS to Regex("[01]"),
         EDM_STUB to Regex("[01]"),
         VERBOSE_BOOT to Regex("[01]"),
+        FULL_LOGS to Regex("[01]"),
+        SHARE_FILES to Regex("[01]"),
         RETURN_MODE to Regex("inplace"),
     )
 
@@ -128,10 +134,18 @@ object SessionEnv {
      * tests and display). Google services stay on ([HIDE_GMS]=0): owner, once a
      * run with them works they stay on; a launch may turn them off for itself.
      */
+    /**
+     * Galaxy Tabs (0.5.44): the bar values with ONEOS_GUEST_FORM=tablet, so guest_prepare.sh declares
+     * ColorOS's oplus.hardware.type.tablet (the Pad image's own my_product feature files are not read in a
+     * guest) and ColorOS lays itself out as a tablet; with phone the Pad build showed the phone lock screen,
+     * launcher and dock (owner, Tab S9 FE+ 94fc39dd).
+     */
+    val TABLET_FORM: Map<String, String> = LinkedHashMap(BAR_FORM).apply { put("ONEOS_GUEST_FORM", "tablet") }
+
     fun values(profile: PhoneProfile): LinkedHashMap<String, String> {
         val form = when (profile.form) {
             FormFactor.FOLD -> FOLD_FORM
-            FormFactor.BAR -> BAR_FORM
+            FormFactor.BAR -> if (profile.id in Profiles.TABLETS.map { it.id }) TABLET_FORM else BAR_FORM
             // 0.4.17, Galaxy Z Flip7: a phone on the main panel; no cover layout yet.
             FormFactor.FLIP -> BAR_FORM
         }
@@ -149,6 +163,8 @@ object SessionEnv {
         out[SEC_IMS] = "0"
         out[EDM_STUB] = "0"
         out[VERBOSE_BOOT] = "0"
+        out[FULL_LOGS] = "1"
+        out[SHARE_FILES] = "0"
         out[RETURN_MODE] = "inplace"
         return out
     }
@@ -203,7 +219,7 @@ object SessionEnv {
                     // Either value is the launch's own choice (the pattern allows only 0 or 1).
                     k == HEAT_CAP -> Unit
                     k == SEC_IMS -> {} // 0 or 1, a launch's choice on any phone and image
-                    k == EDM_STUB || k == VERBOSE_BOOT -> {} // 0 or 1, a launch's choice on any phone and image
+                    k == EDM_STUB || k == VERBOSE_BOOT || k == FULL_LOGS || k == SHARE_FILES -> {} // 0 or 1, a launch's choice on any phone and image
                     k != HIDE_GMS -> if (got != v) p += "$k=$got does not match profile $id ($v)"
                     got == "1" && image?.gmsHideable != true -> p += if (image?.googleServices == true) {
                         "$HIDE_GMS=1, but the ${image.shortName} image's sessions present Google services, which cannot be hidden"

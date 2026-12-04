@@ -31,7 +31,8 @@ import com.fahadali.oneos.core.model.PackageSets
  * name the profile, the image and its file set (root refuses a set that is not
  * that image's on that phone); `launch` carries this launch's
  * `ONEOS_GUEST_HIDE_GMS`, `ONEOS_HEAT_CAP`, `ONEOS_GUEST_SEC_IMS` and (0.4.32)
- * `ONEOS_GUEST_EDM_STUB` (0 or 1 each).
+ * `ONEOS_GUEST_EDM_STUB`, then optionally `ONEOS_VERBOSE_BOOT`, `ONEOS_FULL_LOGS` and
+ * (0.5.20) `ONEOS_SHARE_FILES` and `ONEOS_ONEUI95_MEDIA_CHIP` (defaults 0, 1, 0 and 1).
  */
 object RootScript {
     const val ASSET = "root/oneos_root.sh"
@@ -97,6 +98,27 @@ object RootScript {
         REMOVE("remove", Stdin.SCRIPT),
 
         /**
+         * One system only (0.5.09, the system card's menu): deletes the system set up now with its apps and
+         * data; old copies, logs and downloaded files stay. The stage is left with only its root script.
+         */
+        REMOVE_SYSTEM("remove-system", Stdin.NONE),
+
+        /** Start fresh (0.5.09): deletes only the apps, accounts and settings of the system set up now. */
+        RESET_DATA("reset-data", Stdin.NONE),
+
+        /**
+         * Fingerprints added in guest systems (0.5.57): deletes the guests' own fingerprint user (uid 90) from the
+         * fingerprint driver and gatekeeper, also after the system they were added in is gone. One UI's stay.
+         */
+        GUEST_FP_CLEAR("guest-fp-clear", Stdin.SCRIPT),
+
+        /**
+         * An app's kernel tool (0.5.10): `off <pkg>` disables an app whose libtimer.so runs now (recorded in the
+         * stage first), `on <pkg>` enables one that record names, `list` prints the record.
+         */
+        TOOL_APP("tool-app", Stdin.NONE),
+
+        /**
          * Installs the app's own update (0.4.41): the APK the app downloaded into
          * `files/oneos-update/OneOS.apk`, with its size, SHA-256 and versionCode.
          * Like begin and remove it may install the script first, so an update
@@ -145,6 +167,14 @@ object RootScript {
          * Refused when no session is running.
          */
         BRING_ADD("bring-add", Stdin.NONE),
+
+        /**
+         * Debloater (0.5.32): the apps to hide in the system set up now (its Debloat screen). stdin is
+         * `<package> TAB <folder>` per line ([com.fahadali.oneos.core.model.Debloat.listText]), written as
+         * `$STAGE/debloat.list` for guest_prepare.sh to hide at the next start; empty removes it (Restore all).
+         * Refused while a session runs; the image is never changed.
+         */
+        DEBLOAT("debloat", Stdin.DATA),
     }
 
     /**
@@ -162,7 +192,7 @@ object RootScript {
     val SCRIPTS: List<String> = listOf(
         "guest_runtime.sh", "guest_root", "guest_zygiskd", "guest_zygisk_ptrace", "guest_zygisk.so", "guest_vector.bundle", "guest_manager.apk",
         "oneos_switch.sh", "boot_status.sh", "OneOSBootStatus.dex", "oneos_boot_icon.png", "guest_prepare.sh", "guest_start.sh", "guest_props.sh", "return_to_oneui.sh", "libsec-ril-patch.sh",
-        "check_host_apex.sh", "bridges.sh", "fold8_coloros.sh", "OneOSFold8Geometry.dex", "fold8_pixel.sh", "guest_google.sh", "zygote_exec", "OneOSEdmStub.dex", "oneos_btaudio", "OneOSOverlayDimen.dex", "host_installd.txt",
+        "check_host_apex.sh", "bridges.sh", "fold8_coloros.sh", "OneOSFold8Geometry.dex", "fold8_pixel.sh", "guest_google.sh", "zygote_exec", "OneOSEdmStub.dex", "oneos_btaudio", "oneos_essential_key", "oneos_bpf_ringbuf", "OneOSOverlayDimen.dex", "OneOSPixelCorners.apk", "OneOSEvoxCorners.apk", "OneOSDefaultRefresh.apk", "oneos_devices.tsv", "oneos_devpics.tar", "OneOSGalleryStub.apk", "OneOSRcdCorners.apk", "OneOSTabS9FeBrightness.apk", "OneOSTabS9FeCamCompat.jar", "host_installd.txt",
     )
 
     const val RAW_NAME = "system.raw"
@@ -236,7 +266,7 @@ object RootScript {
                 arg(3, DEC, "a versionCode")
             }
             Verb.LAUNCH -> {
-                if (args.size !in 7..8) need(8)
+                if (args.size !in 7..11) need(11)
                 args.getOrNull(0)?.let { if (it != "session" && it != "dry") p += "launch: mode '$it'" }
                 arg(1, DEC, "a versionCode")
                 arg(2, HEX16, "a session id")
@@ -245,9 +275,12 @@ object RootScript {
                 args.getOrNull(5)?.let { if (it != "0" && it != "1") p += "launch: Samsung IMS '$it' is not 0 or 1" }
                 args.getOrNull(6)?.let { if (it != "0" && it != "1") p += "launch: Knox edm stub '$it' is not 0 or 1" }
                 args.getOrNull(7)?.let { if (it != "0" && it != "1") p += "launch: verbose boot is not 0 or 1" }
+                args.getOrNull(8)?.let { if (it != "0" && it != "1") p += "launch: full session logs is not 0 or 1" }
+                args.getOrNull(9)?.let { if (it != "0" && it != "1") p += "launch: share my files is not 0 or 1" }
+                args.getOrNull(10)?.let { if (it != "0" && it != "1") p += "launch: media chip is not 0 or 1" }
             }
-            Verb.RECOVER, Verb.OLD_LIST, Verb.REMOVE, Verb.BRING_CLEAR, Verb.BRING_STATUS -> need(0)
-            Verb.BRING_COLLECT, Verb.BRING_CATALOG -> {
+            Verb.RECOVER, Verb.OLD_LIST, Verb.REMOVE, Verb.REMOVE_SYSTEM, Verb.RESET_DATA, Verb.BRING_CLEAR, Verb.BRING_STATUS, Verb.GUEST_FP_CLEAR -> need(0)
+            Verb.BRING_COLLECT, Verb.BRING_CATALOG, Verb.DEBLOAT -> {
                 need(1)
                 arg(0, DEC, "a size")
             }
@@ -260,6 +293,14 @@ object RootScript {
                 arg(0, DEC, "a size")
                 arg(1, HEX64, "a SHA-256")
                 arg(2, DEC, "a versionCode")
+            }
+            Verb.TOOL_APP -> when (args.getOrNull(0)) {
+                "list" -> need(1)
+                "off", "on" -> {
+                    need(2)
+                    args.getOrNull(1)?.let { if (!Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+").matches(it)) p += "tool-app: '${it.take(60)}' is not a package" }
+                }
+                else -> p += "tool-app: mode '${args.getOrNull(0)?.take(20)}'"
             }
             Verb.PURGE -> {
                 need(1)
@@ -345,7 +386,7 @@ case "$1" in
         ;;
     old-list|purge|restore|guest-runtime)
         if [ ! -f "$S/.oneos_stage" ] || [ ! -d "$S/bin" ] || ! mine "$S" || ! mine "$S/bin"; then
-            echo "@@REFUSED OneOS has no prepared stage on this tablet: prepare one first"
+            echo "@@REFUSED OneOS has no prepared stage on this phone: prepare one first"
             exit 2
         fi
         ;;
@@ -358,7 +399,7 @@ for m in @PROC@/1/mountinfo @PROC@/self/mountinfo; do
     awk '$5 == "/" { f = 1 } END { exit !f }' "$m" 2>/dev/null || { echo "@@REFUSED could not read $m"; exit 2; }
 done
 if awk -v s="$S" '$5 == s || index($5, s "/") == 1 { f = 1 } END { exit !f }' @PROC@/1/mountinfo @PROC@/self/mountinfo; then
-    echo "@@REFUSED something is mounted in the stage - restart the tablet first"
+    echo "@@REFUSED something is mounted in the stage - restart the phone first"
     exit 2
 fi
 if [ -L "$S" ] || { [ -e "$S" ] && [ ! -d "$S" ]; }; then

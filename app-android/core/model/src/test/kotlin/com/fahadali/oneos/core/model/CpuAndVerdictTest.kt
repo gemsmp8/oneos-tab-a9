@@ -103,7 +103,7 @@ class CpuAndVerdictTest {
         // 0.4.85: a profiled phone with its own systems (the Z Fold8 Ultra's are all Android 17).
         for (sdk in listOf(35, 36)) {
             val fold = CompatEvaluator.evaluate(Fixtures.facts(sdk = sdk))
-            assertEquals("The systems for this tablet need Android 17: update One UI first", fold.find(CompatEvaluator.ID_ANDROID_DIFFERS)!!.title)
+            assertEquals("The systems for this phone need Android 17: update One UI first", fold.find(CompatEvaluator.ID_ANDROID_DIFFERS)!!.title)
             assertEquals(Verdict.WARNING, fold.verdict)
             assertNull(fold.find(CompatEvaluator.ID_ANDROID_MATCHES))
         }

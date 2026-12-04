@@ -9,7 +9,8 @@ import java.util.Locale
  * Infinity-X (0.4.27) is its own: its data has OPPO's and LineageOS's
  * packages too, and its updater, com.infinity.updater, tells it apart.
  */
-enum class SystemFamily { COLOROS, PIXEL, INFINITYX, HYPEROS, NOTHING, OXYGENOS, ORIGINOS, LINEAGE }
+/** PIXELOS (0.5.35): the PixelOS custom ROM, its own system (card, artwork, guest data), never Google's Pixel builds. */
+enum class SystemFamily { COLOROS, PIXEL, INFINITYX, HYPEROS, NOTHING, OXYGENOS, ORIGINOS, LINEAGE, ONEUI, PIXELOS }
 
 /**
  * One OneOS OS image as friends download it (a gzip of the ext4 system
@@ -126,13 +127,21 @@ object Images {
     const val ID_PIXEL_YOGI = "pixel11fold-yogi"
     const val ID_PIXEL_KODIAK = "pixel11pro-kodiak"
     const val ID_HYPEROS_LHASA = "hyperos-lhasa"
+    /** Starts with "hyper": switcher/assets/boot_status.sh names the boot splash from it. */
+    const val ID_HYPEROS_HONGKONG = "hyperos-hongkong"
     const val ID_PIXEL_KOMODO = "pixel9proxl-komodo"
     const val ID_INFINITYX = "infinityx41-findx9u"
     const val ID_NOTHING_METROID = "nothingos5-metroid"
+    const val ID_NOTHING_ASTEROIDS = "nothingos5-asteroids"
     const val ID_OXYGEN16 = "oxygenos16-cph2745"
+    const val ID_OXYGEN17_PAD = "oxygenos17-opd2514"
     const val ID_ORIGINOS7 = "originos7-pd2609ma"
     /** Starts with "lineage": switcher/assets/boot_status.sh names the boot splash from it. */
     const val ID_LINEAGE = "lineage24-infiniti"
+    /** Starts with "oneui": switcher/assets/boot_status.sh names the boot splash from it. */
+    const val ID_ONEUI95 = "oneui95-s948b"
+    const val ID_PIXELOS_ONYX = "pixelos17-onyx"
+    const val ID_EVOX_GARNET = "evox17-garnet"
 
     /** Where root stages the unpacked image. */
     const val STAGE_NAME = "system.raw"
@@ -200,7 +209,8 @@ object Images {
     /**
      * 0.5.02: the newer Find X9 Ultra IN OTA (CPH2841IN, OPPO's bug fixes, security patch 2026-11-01),
      * offered next to [FIND_X9U_IN] on the same phones, untested (the owner's Fold cannot take the
-     * IN build). Same family, so a stage's ColorOS data is kept when a phone moves to it. Built
+     * IN build). Since 0.5.10 the only Find X9 Ultra IN build; a stage of the first one keeps its ColorOS
+     * data when its phone moves to it ([DATA_UPGRADES]). Built
      * without debloat (`--type=coloros --no-debloat`); its set has its own surfaceflinger and vold pins.
      */
     val FIND_X9U_IN_1105 = ImageRef(
@@ -362,7 +372,7 @@ object Images {
         gzSha256 = "608bb8602dcc0c85fc80127a2f9713a695508438b8c2d31eef3df25d23109bb5",
         rawBytes = 6_677_426_176L,
         rawSha256 = "899ce57a069959b6463263074f35e5aadadeb7bb46f0c0a756d2ba64168545e2",
-        testedOn = null,
+        testedOn = "Galaxy Z Fold8 Ultra", // 0.5.15: the owner's own runs
         cpuRequired = emptyList(),
         cpuUsedByApps = listOf("sve2", "sme"),
         googleServices = true,
@@ -403,6 +413,36 @@ object Images {
     )
 
     /**
+     * HyperOS 4 Global (0.5.27, tested on the Galaxy A36): Xiaomi's global build OS4.0.5.0.XFRMIXM
+     * (`CP2A.260605.016`), MysticGSI's HyperOS patch set (`mysticgsi/out/oneos-hyperos-hongkong`). Google
+     * services: GmsCore and the Play Store are ordinary priv-apps in its product partition (as in the Nothing
+     * image), and its set also stages `gmssystem_payload.img`, so sessions present that GmsCore as on the
+     * One UI 9.5 image ([presentsGms]): Google services cannot be hidden for a launch.
+     */
+    val HYPEROS_HONGKONG = ImageRef(
+        id = ID_HYPEROS_HONGKONG,
+        label = "HyperOS 4 Global",
+        shortName = "HyperOS 4 Global",
+        name = "HyperOS 4",
+        variant = null,
+        blurb = "Xiaomi's HyperOS 4 global build. With Google apps.",
+        downloadUrl = SHARED_FOLDER_URL,
+        sdk = 37,
+        buildId = "CP2A.260605.016",
+        gzName = "OneOS_HyperOS4_Global.img.gz",
+        gzBytes = 5_626_496_228L,
+        gzSha256 = "c9dbf413b8d4cd14387b2cac68b6d5a62a160c920f7b63dc55f07216828258b7",
+        rawBytes = 10_482_176_000L,
+        rawSha256 = "29083fa42c8144637066015d9648f9c927ddf761eefdf78989024e88f13e1721",
+        testedOn = "Galaxy A36",
+        cpuRequired = emptyList(),
+        cpuUsedByApps = emptyList(),
+        googleServices = true,
+        presentsGms = true,
+        family = SystemFamily.HYPEROS,
+    )
+
+    /**
      * Nothing OS 5.0 (0.4.33), from the Nothing Archive dump of the A024
      * "Metroid" (nothing_archive, Metroid_C5.0-260924-2115). Android 17 on a
      * Qualcomm qssi_64 system image, like the ColorOS and Infinity-X builds.
@@ -431,10 +471,42 @@ object Images {
         gzSha256 = "3026923ea476e998fd1ae828f441937106ffbe8fbaf613a316bce444998997bd",
         rawBytes = 6_067_867_648L,
         rawSha256 = "484f0e3a3dd2929f37b3201a57ceaf56aeca98b049a6a1f58558a2139f8a0b7b",
+        testedOn = "Galaxy Z Fold8 Ultra", // 0.5.15: the owner's own runs
+        cpuRequired = emptyList(),
+        cpuUsedByApps = emptyList(),
+        googleServices = true,
+        family = SystemFamily.NOTHING,
+    )
+
+    /**
+     * Nothing OS 5.0 for the Galaxy A series (0.5.15, untested), from the Nothing Archive dump of the
+     * Phone (3a) "Asteroids" (Asteroids_C5.0-261106-1007, CQ2A.260522.002-CP2A.260605.016, security
+     * patch 2026-11-01): Nothing's mid-range build for mid-range Galaxies, the same Nothing banner. Its
+     * core binaries hold no instruction past ARMv8.2 (the bionic linker's and libc's SVE/SME/MTE/MOPS
+     * routines run only when the CPU reports them) and its boot image is compiled for plain ARMv8
+     * (features a53 + crc), so it runs on the A-series chips (Cortex-A78/A55), unlike the Pixel images.
+     */
+    val NOTHING_ASTEROIDS = ImageRef(
+        id = ID_NOTHING_ASTEROIDS,
+        label = "Nothing OS 5.0, A series build",
+        shortName = "Nothing OS",
+        name = "Nothing OS 5.0",
+        variant = "A series",
+        blurb = "Nothing's system from the Phone (3a), for the Galaxy A series. With Google apps.",
+        downloadUrl = SHARED_FOLDER_URL,
+        sdk = 37,
+        buildId = "CQ2A.260522.002-CP2A.260605.016",
+        gzName = "OneOS_NothingOS5_ASeries.img.gz",
+        gzBytes = 3_065_595_491L,
+        gzSha256 = "c64cddcff3c56c21a26c6fdb7350fddaa32b1a9c8b4edebdb713b20f52dce9fe",
+        rawBytes = 5_972_463_616L,
+        rawSha256 = "d21ded7b8b36b9cd8896e8159e7c274ae160f08de0f270eb17c14c63e66f6de6",
         testedOn = null,
         cpuRequired = emptyList(),
         cpuUsedByApps = emptyList(),
         googleServices = true,
+        // GmsCore in its product gmssystem APEX, Pixel's layout (the Metroid build's is a priv-app).
+        presentsGms = true,
         family = SystemFamily.NOTHING,
     )
 
@@ -450,7 +522,7 @@ object Images {
         shortName = "OxygenOS 16",
         name = "OxygenOS 16",
         variant = null,
-        blurb = "OnePlus's Android 16 system, for tablets on One UI 8. Experimental. With Google apps.",
+        blurb = "OnePlus's Android 16 system, for phones on One UI 8. Experimental. With Google apps.",
         downloadUrl = SHARED_FOLDER_URL,
         sdk = 36,
         buildId = "BP2A.250605.015",
@@ -463,6 +535,39 @@ object Images {
         cpuRequired = emptyList(),
         cpuUsedByApps = emptyList(),
         googleServices = true,
+        family = SystemFamily.OXYGENOS,
+    )
+
+    /**
+     * ColorOS 17 for tablets (0.5.41, testing; called OxygenOS 17 until 0.5.42: OnePlus ships no OxygenOS 17,
+     * the build is oplusrom 17.0, owner 2026-11-24): OnePlus's Android 17 system from the OnePlus Pad 4 OTA
+     * (OPD2514 / OP657AL1, OPD2514_11.C.08_1080_202610220019, CP2A.260605.016, security patch 2026-09-01),
+     * the only system Galaxy Tabs on One UI 9 are offered (owner, 2026-11-24). MysticGSI --no-debloat
+     * --type=oxygenos from system, system_ext, product, odm and the eight my_* partitions. The bionic
+     * linker's MOPS/SME/SVE2 routines run only when the CPU reports them.
+     */
+    val OXYGEN17_PAD = ImageRef(
+        id = ID_OXYGEN17_PAD,
+        label = "ColorOS 17, OnePlus Pad 4 build",
+        shortName = "ColorOS 17",
+        name = "ColorOS 17",
+        variant = "tablet",
+        blurb = "OnePlus's Android 17 tablet system, for Galaxy Tabs on One UI 9. Testing. With Google apps.",
+        downloadUrl = SHARED_FOLDER_URL,
+        sdk = 37,
+        buildId = "CP2A.260605.016",
+        gzName = "OneOS_OxygenOS17_Pad4.img.gz",
+        gzBytes = 5_823_156_363L,
+        gzSha256 = "015852af3c161867f764b47a18008de1d581681e300fac8f358a4e4ed8717183",
+        rawBytes = 11_920_068_608L,
+        rawSha256 = "3fd6ea6021333e942c985067e8d2fdf4ce6f28494cdfb182b07a76b07233c81c",
+        testedOn = null,
+        cpuRequired = emptyList(),
+        cpuUsedByApps = emptyList(),
+        googleServices = true,
+        // Still the OxygenOS family: its data has OnePlus's membership app (StageStatus.OXYGENOS_WORD,
+        // oneos_root.sh data_family), and the ids and file names stay as hosted. Only the name and the
+        // artwork (OsArtworkView, SystemsActivity) are ColorOS's.
         family = SystemFamily.OXYGENOS,
     )
 
@@ -523,7 +628,7 @@ object Images {
         gzSha256 = "20fdf29d8dae4579b28608b7d94b6355cc720964994a4c130d34bb6568354c33",
         rawBytes = 2_327_068_672L,
         rawSha256 = "f1ce7c1add2dae73c681b29ccb86068864d5f42886bc1c22d249891f3bdf6261",
-        testedOn = null,
+        testedOn = "Galaxy Z Fold8 Ultra", // 0.5.15: the owner's own runs
         cpuRequired = emptyList(),
         cpuUsedByApps = emptyList(),
         googleServices = true,
@@ -531,7 +636,111 @@ object Images {
         family = SystemFamily.LINEAGE,
     )
 
-    val ALL: List<ImageRef> = listOf(FIND_N6, FIND_X9U_IN, FIND_X9U_IN_1105, PIXEL_YOGI, PIXEL_KODIAK, PIXEL_KOMODO, INFINITYX, HYPEROS_LHASA, NOTHING_METROID, OXYGEN16, ORIGINOS7, LINEAGE24)
+    /**
+     * One UI 9.5 (0.5.22, untested): Samsung's own Android 17 (SDK 37) system from the Galaxy S26 Ultra
+     * (S948BXXU6ZZKN, ro.build.version.oneui 90500), for the phones on One UI 9. Its own family: Samsung's
+     * data is not another system's. Google services from the image's own gmssystem payload, presented as on
+     * the Pixel images. The session scripts already know a One UI image (guest_prepare.sh: the modules One UI 9.0
+     * lacks, the phone's camera modes and software features, the Samsung apps that cannot work in a guest).
+     * cpuRequired is empty until a session shows what the build's libraries need.
+     */
+    val ONEUI95 = ImageRef(
+        id = ID_ONEUI95,
+        label = "One UI 9.5, Galaxy S26 Ultra build",
+        shortName = "Galaxy S26 Ultra",
+        name = "One UI 9.5",
+        variant = null,
+        blurb = "Samsung's One UI 9.5 (Android 17) from the Galaxy S26 Ultra, for phones on One UI 9. With Google apps.",
+        downloadUrl = SHARED_FOLDER_URL,
+        sdk = 37,
+        // 0.5.57 (oneui95-beta2 branch): One UI 9.5 beta 2 (S948BXXU6ZZKU, 2026-12-05 patch); beta 1 was S948BXXU6ZZKN.
+        buildId = "S948BXXU6ZZKU",
+        gzName = "OneOS_OneUI9.5b2_S26Ultra.img.gz",
+        gzBytes = 7_922_328_828L,
+        gzSha256 = "5685da06cd728a086d6c9e663d06bc7e567d8a5d6b9410b08f556610773f46bb",
+        rawBytes = 14_280_736_768L,
+        rawSha256 = "b3056a4613afe4584bb1f9ee40561a98f70e0898ceeafec2b4d156c0a59f6523",
+        testedOn = null,
+        cpuRequired = emptyList(),
+        cpuUsedByApps = emptyList(),
+        googleServices = true,
+        presentsGms = true,
+        family = SystemFamily.ONEUI,
+    )
+
+    /**
+     * 0.5.10: a stage whose guest data an image (key) made may keep it when its phone is set up with the
+     * newer build of the same system (value), as an over-the-air update would: the first Find X9 Ultra IN
+     * build is retired for the 1105 build (owner), and nothing else moves. Never the other way.
+     */
+    val DATA_UPGRADES: Map<String, String> = mapOf(ID_FIND_X9U_IN to ID_FIND_X9U_IN_1105)
+
+    /**
+     * PixelOS 17 (0.5.35, untested): PixelOS's official Android 17 (SDK 37) build for the POCO F7 / Redmi Turbo 4 Pro
+     * (onyx, PixelOS_onyx-17.0-20261115-0723, CP2A.260605.016, security patch 2026-11-01), a source-built AOSP system
+     * with Google's apps and the Pixel launcher, prepared with MysticGSI (--type=custom: its build.prop keeps the
+     * onyx tree's ro.miui.ui.version.* props, which made MysticGSI take it for MIUI; OneOS tells HyperOS by
+     * miui-services.jar, which it lacks). The Pixel-style system for the ARMv8.2 Galaxy A series: Google's Pixel 9 Pro XL
+     * build has PAuth retaa and RCpc2 ldapur in its linker and stops at once there, this one has neither (llvm-objdump on
+     * linker64, libc, libutils, libbinder, libhwui, surfaceflinger, init). Google services from its own gmssystem payload,
+     * presented as on the Pixel images. Pixel data is the family's (the Pixel launcher).
+     */
+    val PIXELOS_ONYX = ImageRef(
+        id = ID_PIXELOS_ONYX,
+        label = "PixelOS 17, POCO F7 build",
+        shortName = "PixelOS",
+        name = "PixelOS",
+        variant = null,
+        blurb = "PixelOS (Android 17): the Pixel experience with Google's apps, built for the Galaxy A series' CPUs.",
+        downloadUrl = SHARED_FOLDER_URL,
+        sdk = 37,
+        buildId = "CP2A.260605.016",
+        gzName = "OneOS_PixelOS17_POCOF7.img.gz",
+        gzBytes = 2_556_059_879L,
+        gzSha256 = "4362ae40bb217d9a51934d5e48f6678d460c0152327f74db654f3c4f9930f7ca",
+        rawBytes = 5_046_312_960L,
+        rawSha256 = "7913053cc74036ad5df18d188c4b47411856e4ea1b2b94389ce567f15489cdf3",
+        testedOn = null,
+        cpuRequired = emptyList(),
+        cpuUsedByApps = emptyList(),
+        googleServices = true,
+        presentsGms = true,
+        // A custom ROM, not Google's Pixel software (owner, 11-21): a family, card and artwork of its own.
+        family = SystemFamily.PIXELOS,
+    )
+
+    /**
+     * Evolution X 12.4 (0.5.56, testing on the Galaxy A36): the Redmi Note 13 Pro 5G (garnet) build
+     * EvolutionX-17.0-20261117-garnet-12.4-Official, LineageOS-based with Google's apps and the Pixel launcher, prepared
+     * with MysticGSI (--type=custom --no-debloat). garnet's Snapdragon 7s Gen 2 has the A36's Cortex-A78/A55 cores (ARMv8.2):
+     * no PAuth retaa or RCpc2 ldapur in linker64, libc, libutils, libbinder, libhwui, surfaceflinger, init or
+     * libandroid_runtime (objdump). Google services from its own gmssystem payload. In the Pixel family for the A36 test
+     * (the A36 has no other Pixel-family image); its data is told by org.evolution.updater (oneos_root.sh data_family).
+     */
+    val EVOX_GARNET = ImageRef(
+        id = ID_EVOX_GARNET,
+        label = "Evolution X 17, Redmi Note 13 Pro build",
+        shortName = "Evolution X",
+        name = "Evolution X",
+        variant = null,
+        blurb = "Evolution X (Android 17): Pixel style with deep customization, built for the Galaxy A series' CPUs.",
+        downloadUrl = SHARED_FOLDER_URL,
+        sdk = 37,
+        buildId = "CP2A.260605.016",
+        gzName = "OneOS_EvolutionX17_RedmiNote13Pro.img.gz",
+        gzBytes = 3_224_316_422L,
+        gzSha256 = "1eb2c32d932f4c0fbbee8624dcb02251aaa689a5e32c924eadea0d17a2beeb9f",
+        rawBytes = 6_170_165_248L,
+        rawSha256 = "1e6b04abd7bfcc6b5bc56171cc17f5f98f70db016f96eaa7118060ece3b8845b",
+        testedOn = null,
+        cpuRequired = emptyList(),
+        cpuUsedByApps = emptyList(),
+        googleServices = true,
+        presentsGms = true,
+        family = SystemFamily.PIXEL,
+    )
+
+    val ALL: List<ImageRef> = listOf(FIND_N6, FIND_X9U_IN_1105, PIXEL_YOGI, PIXEL_KODIAK, PIXEL_KOMODO, INFINITYX, HYPEROS_LHASA, HYPEROS_HONGKONG, NOTHING_METROID, NOTHING_ASTEROIDS, OXYGEN16, OXYGEN17_PAD, ORIGINOS7, LINEAGE24, ONEUI95, PIXELOS_ONYX, EVOX_GARNET)
 
     fun byId(id: String, images: List<ImageRef> = ALL): ImageRef? = images.firstOrNull { it.id == id }
 
@@ -544,6 +753,9 @@ object Images {
     val RETIRED: List<RetiredImage> = listOf(
         // 0.4.51: the debloated Find X9 Ultra build (0.4.11 to 0.4.50); the full IN build takes its phones.
         RetiredImage("coloros17-findx9u", "Find X9 Ultra", "OneOS_ColorOS17_FindX9Ultra_S26U.img.gz", 5_290_346_735L, 10_385_141_760L),
+        // 0.5.10: the first Find X9 Ultra IN build (0.4.11 to 0.5.09); its 1105 build takes its phones, and a stage
+        // of it keeps its data there (DATA_UPGRADES).
+        RetiredImage(ID_FIND_X9U_IN, FIND_X9U_IN.shortName, FIND_X9U_IN.gzName, FIND_X9U_IN.gzBytes, FIND_X9U_IN.rawBytes),
     )
 
     /** "Find N6", a retired image's name, or the id itself when no build knew it. */
@@ -583,7 +795,7 @@ data class ImageFileCheck(
     val hashedBytes: Long? = null,
 )
 
-/** The stage's `system.raw` as root's read-only check found it ("Use the image already on this tablet"). */
+/** The stage's `system.raw` as root's read-only check found it ("Use the image already on this phone"). */
 data class StagedRaw(
     /** Its size now; null = there is none. */
     val bytes: Long?,
@@ -618,7 +830,7 @@ data class ImageIdentity(val state: ImageState, val image: ImageRef?, val findin
  * before any hashing), then by SHA-256 after "Check file". Only
  * [ImageState.VERIFIED] is OK; everything else is a BLOCK, and an image the
  * phone does not accept names the ones it does. [profile] null skips the
- * "right image for this tablet" check (the profile gate refuses that phone anyway).
+ * "right image for this phone" check (the profile gate refuses that phone anyway).
  */
 object ImageIdentifier {
     const val ID = "gate-image"
@@ -700,7 +912,7 @@ object ImageIdentifier {
             val other = exact ?: bySize.first()
             return ImageIdentity(
                 ImageState.WRONG_FOR_PHONE, other,
-                block("Wrong image for this tablet", "This is the ${other.shortName} image; $wantText.", R_WRONG_PHONE),
+                block("Wrong image for this phone", "This is the ${other.shortName} image; $wantText.", R_WRONG_PHONE),
             )
         }
         val image = exact ?: accepted.first()
@@ -731,7 +943,7 @@ object ImageIdentifier {
     }
 
     /**
-     * "Use the image already on this tablet": the stage's system.raw against the
+     * "Use the image already on this phone": the stage's system.raw against the
      * images [profile] accepts, by size and, while root still vouches for the
      * file (system.raw.id), by SHA-256. Its size is enough to prepare (OK,
      * [ImageState.NOT_CHECKED]): root hashes it in keep-raw before anything
@@ -746,7 +958,7 @@ object ImageIdentifier {
         val wantText = accepts(profile, images)
         val size = raw.bytes ?: return ImageIdentity(
             ImageState.UNKNOWN, null,
-            block("No image on this tablet", "The stage has no system.raw. Pick the downloaded file instead: $wantText.", R_NO_RAW),
+            block("No image on this phone", "The stage has no system.raw. Pick the downloaded file instead: $wantText.", R_NO_RAW),
         )
         val bySize = images.filter { it.rawBytes == size }
         if (bySize.isEmpty()) {
@@ -762,7 +974,7 @@ object ImageIdentifier {
                     )
                 } else {
                     block(
-                        "Not a OneOS image on this tablet",
+                        "Not a OneOS image on this phone",
                         "system.raw in the stage (${Units.bytes(size)}) is not a OneOS image. Pick the downloaded file instead: $wantText.",
                         R_RAW_NOT_OURS,
                     )
@@ -777,7 +989,7 @@ object ImageIdentifier {
             return ImageIdentity(
                 ImageState.WRONG_FOR_PHONE, other,
                 block(
-                    "Wrong image on this tablet",
+                    "Wrong image on this phone",
                     "system.raw in the stage is the ${other.shortName} image; $wantText. Pick the downloaded file instead.",
                     R_RAW_WRONG_PHONE,
                 ),
@@ -797,7 +1009,7 @@ object ImageIdentifier {
             exact != null -> ImageIdentity(
                 ImageState.VERIFIED, image,
                 Finding(
-                    ID, Level.OK, "${image.shortName} image already on this tablet",
+                    ID, Level.OK, "${image.shortName} image already on this phone",
                     "system.raw is the ${image.shortName} image (${Units.bytes(size)}), checked by root when it was staged. " +
                         "Prepare has root check its SHA-256 again (about a minute).",
                 ),
@@ -805,7 +1017,7 @@ object ImageIdentifier {
             else -> ImageIdentity(
                 ImageState.NOT_CHECKED, image,
                 Finding(
-                    ID, Level.OK, "${image.shortName} image already on this tablet",
+                    ID, Level.OK, "${image.shortName} image already on this phone",
                     "system.raw has the size of the ${image.shortName} image (${Units.bytes(size)}). Prepare has root " +
                         "check its SHA-256 (about a minute); if it differs, it is moved to the attic and you pick the .gz.",
                 ),

@@ -89,7 +89,7 @@ object InstalldTableFormat {
         if (lines.firstOrNull() != MAGIC) return p + "line 1 is not '$MAGIC'"
         val fp = lines.getOrNull(1)?.takeIf { it.startsWith("fingerprint ") }?.removePrefix("fingerprint ")
         if (fp == null || fp.isEmpty() || fp.contains(' ')) p += "bad fingerprint line"
-        if (expectFingerprint != null && fp != expectFingerprint) p += "fingerprint is not this tablet's"
+        if (expectFingerprint != null && fp != expectFingerprint) p += "fingerprint is not this phone's"
         val src = lines.getOrNull(2)?.split(' ')
         if (src == null || src.size != 3 || src[0] != "source" || !SHA.matches(src[2])) p += "bad source line"
         val n = lines.getOrNull(3)?.takeIf { it.startsWith("methods ") }?.removePrefix("methods ")?.toIntOrNull()
@@ -159,11 +159,28 @@ object InstalldExpected {
      */
     const val SHA256_A16_ONEUI80 = "9cd356141db2861d0e3858b923cbd1baf9dc1473e62c9dac4e655379abd09b21"
 
+    /**
+     * One UI 9.5's table (switcher/patches/host_installd_95.txt; the S26 phones updated to One UI 9.5, S948BXXU6ZZKN
+     * and S948U1UEU6ZZKN, Probe findings of 2026-11-20): 67 methods, IInstalld renumbered (only 6 of One UI 9.0's 85
+     * kept their code). The SDK 37 sets of 0.5.28 on read the phone's codes at runtime (OneOSInstalldCodes), so it is
+     * accepted next to [SHA256]; root accepts it only with a set whose guards.txt says so (oneos_root.sh RUNTIME_CODES).
+     */
+    const val SHA256_95 = "86a30991dbd5d91aeda1726ec860b12a2d057dd7b9ca3872f32376478078a23c"
+
     /** The table the sets of an SDK [sdk] image carry (host_installd.txt's or host_installd_a16.txt's lines). */
     fun carried(sdk: Int): String? = when (sdk) { 37 -> SHA256; 36 -> SHA256_A16; else -> null }
 
-    /** The phone tables an SDK [sdk] image's sets work with: the carried one, and compatible ones. */
-    fun accepted(sdk: Int): Set<String> = when (sdk) { 37 -> setOf(SHA256); 36 -> setOf(SHA256_A16, SHA256_A16_ONEUI80); else -> emptySet() }
+    /**
+     * The phone tables an SDK [sdk] image's sets work with: the carried one, and compatible ones. [a17OnA16]: the
+     * tester build's One UI 9.5 image on a One UI 8 phone ([Experimental.a17OnA16Pair]); its set reads the phone's
+     * codes at runtime by name and signature, so One UI 8.5's and 8.0's tables are accepted for it as One UI 9.5's
+     * is (root: oneos_root.sh check_table, with the same set's RUNTIME_CODES line).
+     */
+    fun accepted(sdk: Int, a17OnA16: Boolean = false): Set<String> = when (sdk) {
+        37 -> if (a17OnA16) setOf(SHA256, SHA256_95, SHA256_A16, SHA256_A16_ONEUI80) else setOf(SHA256, SHA256_95)
+        36 -> setOf(SHA256_A16, SHA256_A16_ONEUI80)
+        else -> emptySet()
+    }
 
     /** The app asset holding the table for SDK [sdk] (staged as host_installd.txt). */
     fun assetName(sdk: Int): String = if (sdk == 36) "host_installd_a16.txt" else "host_installd.txt"
@@ -191,19 +208,19 @@ object InstalldExpected {
      * hash to [SHA256] (a wrong asset fails closed). Null compares with the
      * pinned hash only.
      */
-    fun problems(derived: InstalldDerivation?, expectedText: String? = null, sdk: Int = 37): List<String> {
-        if (derived == null) return listOf("installd table not derived on this tablet")
+    fun problems(derived: InstalldDerivation?, expectedText: String? = null, sdk: Int = 37, a17OnA16: Boolean = false): List<String> {
+        if (derived == null) return listOf("installd table not derived on this phone")
         if (!derived.ok) return listOf("installd table not derived: ${derived.error ?: "no methods"}")
         val p = mutableListOf<String>()
         val expected = expectedText?.let(::nonCommentLines)
         if (expected != null && Hashes.sha256(expected) != carried(sdk)) p += "the app's host_installd.txt is not the pinned table"
         val got = methodLines(derived.methods)
-        val compatible = Hashes.sha256(got) in accepted(sdk)
-        if (!compatible) p += "this tablet's installd table differs from the one the OneOS files carry"
+        val compatible = Hashes.sha256(got) in accepted(sdk, a17OnA16)
+        if (!compatible) p += "this phone's installd table differs from the one the OneOS files carry"
         if (expected != null && got != expected && !compatible) {
             val want = expected.removeSuffix("\n").split('\n').toSet()
             val have = got.removeSuffix("\n").split('\n').toSet()
-            (have - want).take(5).forEach { p += "tablet has: $it" }
+            (have - want).take(5).forEach { p += "phone has: $it" }
             (want - have).take(5).forEach { p += "files expect: $it" }
         }
         return p.distinct()

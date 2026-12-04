@@ -17,11 +17,11 @@
     <string name="home_line_moment">This takes a moment…</string>
 
     <!-- Under the main button -->
-    <string name="home_caption_switch">About a minute · nothing is erased</string>
+    <string name="home_caption_switch">About a minute · One UI stays as it is</string>
     <string name="home_caption_setup">About 15 minutes · One UI keeps working</string>
 
     <!-- The check tiles -->
-    <string name="home_checks_ready">Your tablet is ready</string>
+    <string name="home_checks_ready">Your phone is ready</string>
     <string name="home_checks_fix">Before you switch</string>
     <string name="home_checks_count">%1$d of %2$d checks</string>
     <string name="home_checks_checking">Checking…</string>
@@ -72,7 +72,7 @@
     <string name="home_how_app">Back to One UI</string>
     <string name="home_how_auto">OneOS brought you back</string>
     <string name="home_how_restart">Force restart</string>
-    <string name="home_how_off">Tablet turned off</string>
+    <string name="home_how_off">Phone turned off</string>
     <string name="home_how_none">Never left One UI</string>
     <string name="home_how_test">Test run</string>
     <string name="home_how_other">Not known</string>
@@ -123,5 +123,5 @@
     <string name="systems_update_action_retry">Retry</string>
     <string name="systems_update_action_confirm">Confirm</string>
     <string name="home_app_update_confirm">Confirm</string>
-    <string name="systems_phone_status">Tablet status</string>
+    <string name="systems_phone_status">Phone status</string>
 </resources>

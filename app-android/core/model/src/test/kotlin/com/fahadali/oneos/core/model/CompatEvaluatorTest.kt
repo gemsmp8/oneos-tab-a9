@@ -18,17 +18,27 @@ class CompatEvaluatorTest {
         assertEquals(Verdict.COMPATIBLE, r.verdict)
         assertEquals(Level.OK, r.level("tested-model"))
         // Where it has run comes from the image table, not a fixed text.
-        assertEquals("Has run on the Z Fold (F8U): ColorOS 17 · Find N6 global build; Pixel 11 Fold; OriginOS 7.", r.find("tested-model")!!.detail)
+        assertEquals("Has run on the Z Fold (F8U): ColorOS 17 · Find N6 global build; Pixel 11 Fold; Infinity-X 4.1; LineageOS 24; Nothing OS 5.0; OriginOS 7.", r.find("tested-model")!!.detail)
         // 0.4.31: the testers' reports of 2026-10-29/30 (docs/compatibility.md) add
         // Infinity-X on the S26 Ultra, S25 Ultra, S25, S24 Ultra and Z Flip5, the CN
         // ColorOS build on the Galaxy A57, and the global build on the Z Flip5.
-        assertEquals("Has run on: ColorOS 17 · Find N6 global build on the Z Fold (F8U); Pixel 11 Fold on the Z Fold (F8U); OriginOS 7 on the Z Fold (F8U); " +
-            "ColorOS 17 · global build on the Galaxy S26 Ultra; Infinity-X 4.1 on the Galaxy S26 Ultra; " +
-            "ColorOS 17 · global build on the Galaxy S25 Ultra; Infinity-X 4.1 on the Galaxy S25 Ultra; " +
-            "ColorOS 17 · global build on the Galaxy S25; Infinity-X 4.1 on the Galaxy S25; " +
-            "Pixel 11 Fold on the Galaxy Z Fold8; " +
-            "Infinity-X 4.1 on the Galaxy S24 Ultra; ColorOS 17 · global build on the Galaxy A57; " +
-            "ColorOS 17 · global build on the Galaxy Z Flip5; Infinity-X 4.1 on the Galaxy Z Flip5; Infinity-X 4.1 on the Galaxy A07; Infinity-X 4.1 on the Galaxy A17; Infinity-X 4.1 on the Galaxy A16 5G; Infinity-X 4.1 on the Galaxy A16 4G.",
+        assertEquals("Has run on: ColorOS 17 · Find N6 global build on the Z Fold (F8U); Pixel 11 Fold on the Z Fold (F8U); Infinity-X 4.1 on the Z Fold (F8U); LineageOS 24 on the Z Fold (F8U); Nothing OS 5.0 on the Z Fold (F8U); OriginOS 7 on the Z Fold (F8U); " +
+            "ColorOS 17 · global build, November update on the Galaxy S26 Ultra; Infinity-X 4.1 on the Galaxy S26 Ultra; " +
+            "ColorOS 17 · global build, November update on the Galaxy S25 Ultra; Infinity-X 4.1 on the Galaxy S25 Ultra; " +
+            "ColorOS 17 · global build, November update on the Galaxy S25; Infinity-X 4.1 on the Galaxy S25; " +
+            "HyperOS 4 on the Galaxy S25; One UI 9.5 on the Galaxy S25; Pixel 11 Fold on the Galaxy Z Fold8; " +
+            "Infinity-X 4.1 on the Galaxy S24 Ultra; ColorOS 17 · global build, November update on the Galaxy S23; HyperOS 4 on the Galaxy S23; One UI 9.5 on the Galaxy S23; " +
+            "HyperOS 4 on the Galaxy A56; One UI 9.5 on the Galaxy A56; ColorOS 17 · global build, November update on the Galaxy A57; " +
+            "ColorOS 17 · global build, November update on the Galaxy Z Flip5; Infinity-X 4.1 on the Galaxy Z Flip5; Infinity-X 4.1 on the Galaxy A07; One UI 9.5 on the Galaxy A07; " +
+            "OxygenOS 16 on the Galaxy Z Fold4; " +
+            "HyperOS 4 on the Galaxy S23 Ultra; Nothing OS 5.0 on the Galaxy S23 Ultra; One UI 9.5 on the Galaxy S24 (Exynos); " +
+            "ColorOS 17 · global build, November update on the Galaxy S24 FE; HyperOS 4 on the Galaxy S24 FE; Infinity-X 4.1 on the Galaxy A17; One UI 9.5 on the Galaxy A17; " +
+            "Infinity-X 4.1 on the Galaxy A16 5G; Infinity-X 4.1 on the Galaxy A16 4G; One UI 9.5 on the Galaxy A16 4G; HyperOS 4 on the Galaxy A15; HyperOS 4 on the Galaxy A34 5G; " +
+            "ColorOS 17 · global build, November update on the Galaxy S25 FE; HyperOS 4 on the Galaxy S25 FE; One UI 9.5 on the Galaxy S24+ (Exynos); " +
+            "HyperOS 4 on the Galaxy S23 Ultra (au); Nothing OS 5.0 on the Galaxy S23 Ultra (au); ColorOS 17 · global build, November update on the Galaxy S23 (au); " +
+            "HyperOS 4 on the Galaxy S23 (au); One UI 9.5 on the Galaxy S23 (au); " +
+            // 0.5.51: the au S25 (SCG31) takes the S25's list.
+            "ColorOS 17 · global build, November update on the Galaxy S25 (au); Infinity-X 4.1 on the Galaxy S25 (au); HyperOS 4 on the Galaxy S25 (au); One UI 9.5 on the Galaxy S25 (au).",
             CompatEvaluator.TESTED_SCOPE,
         )
         assertEquals(Level.OK, r.level("soc-snapdragon"))
@@ -100,7 +110,7 @@ class CompatEvaluatorTest {
         val r = eval(Fixtures.s26Ultra())
         assertEquals(Verdict.COMPATIBLE, r.verdict)
         assertEquals(Level.OK, r.level("tested-model"))
-        assertEquals("Has run on the Galaxy S26 Ultra: ColorOS 17 · global build; Infinity-X 4.1.", r.find("tested-model")!!.detail)
+        assertEquals("Has run on the Galaxy S26 Ultra: ColorOS 17 · global build, November update; Infinity-X 4.1.", r.find("tested-model")!!.detail)
         assertNull(r.find("untested-model"))
         assertNull(r.find("form-prefix-mismatch"))
         assertEquals(FormFactor.BAR, Fixtures.s26Ultra().form.form)
@@ -129,6 +139,23 @@ class CompatEvaluatorTest {
             ),
         )
         assertEquals(Level.WARN, r.level("soc-exynos"))
+    }
+
+    /** 0.5.28: an Exynos or MediaTek phone whose profile has run a system is no first run; the Probe said "Only Snapdragon has been tested" to an A16 4G. */
+    @Test
+    fun chipOfAPhoneThatHasRunIsOk() {
+        val a56 = eval(Fixtures.facts(model = "SM-A566B", device = "a56x", soc = SocProps(manufacturer = "Samsung", model = "s5e8855", platform = "s5e8855")))
+        assertEquals(Level.OK, a56.level("soc-exynos"))
+        val a15 = eval(Fixtures.facts(model = "SM-A155F", device = "a15", soc = SocProps(manufacturer = "Mediatek", model = "MT6789")))
+        assertEquals(Level.OK, a15.level("soc-mediatek"))
+        assertNull(a15.find("soc-unknown"))
+        // The A16 4G that sent it takes the A17's systems, and their runs.
+        val a16 = eval(Fixtures.facts(model = "SM-A165F", device = "a16", soc = SocProps(manufacturer = "Mediatek", model = "MT6789")))
+        assertEquals(Level.OK, a16.level("soc-mediatek"))
+        assertNull(a16.find("soc-unknown"))
+        // An Exynos profile with no run yet (the Z Flip7) stays a first run.
+        val flip7 = eval(Fixtures.facts(model = "SM-F766U", device = "b7s", soc = SocProps(manufacturer = "Samsung", model = "s5e9955", platform = "s5e9955")))
+        assertEquals(Level.WARN, flip7.level("soc-exynos"))
     }
 
     @Test
@@ -165,7 +192,7 @@ class CompatEvaluatorTest {
         assertEquals(Verdict.WARNING, r.verdict)
         assertEquals(0, r.count(Level.BLOCK))
         assertEquals(Level.OK, r.level("tested-model"))
-        assertEquals("Has run on the Galaxy S25: ColorOS 17 · global build; Infinity-X 4.1.", r.find("tested-model")!!.detail)
+        assertEquals("Has run on the Galaxy S25: ColorOS 17 · global build, November update; Infinity-X 4.1; HyperOS 4; One UI 9.5.", r.find("tested-model")!!.detail)
         assertNull(r.find("untested-model"))
         assertNull(r.find(CompatEvaluator.ID_NO_PROFILE))
         assertNull(r.find("profile-form-mismatch"))
@@ -182,7 +209,8 @@ class CompatEvaluatorTest {
         // Another S-series model, and an S25 model number with another codename or chip.
         for (f in listOf(
             s25.copy(model = "SM-G991U", device = "o1q", soc = SocRules.resolve(SocProps("QTI", "SM8350", "lahaina"))), // Galaxy S21 (the S22 has a profile since 0.4.68)
-            s25.copy(model = "SM-S926B", device = "e2q", soc = SocRules.resolve(SocProps("QTI", "SM8650", "pineapple"))),
+            // 0.5.15: the Snapdragon S24+ (e2q) has a profile; its model number with the S24's codename does not.
+            s25.copy(model = "SM-S926B", device = "e1q", soc = SocRules.resolve(SocProps("QTI", "SM8650", "pineapple"))),
             s25.copy(device = "pa3q"),
             s25.copy(soc = SocRules.resolve(SocProps("QTI", "SM8850", "canoe"))),
         )) {
@@ -215,7 +243,7 @@ class CompatEvaluatorTest {
         val short = eval(Fixtures.facts(storage = StorageInfo(15_000_000_000, 256_000_000_000)))
         assertEquals(Level.WARN, short.level("free-space-short"))
         assertEquals(Verdict.WARNING, short.verdict)
-        assertTrue(short.find("free-space-short")!!.detail.endsWith("A system that is already set up keeps its image: switching to it needs about 7.5 GB free."))
+        assertTrue(short.find("free-space-short")!!.detail.endsWith("A system that is already set up keeps its image: switching to it needs about 11.8 GB free."))
 
         val unknown = eval(Fixtures.facts(storage = null))
         assertEquals(Level.WARN, unknown.level("free-space-unknown"))
@@ -226,8 +254,8 @@ class CompatEvaluatorTest {
         assertEquals(Level.OK, exact.level("free-space"))
         assertEquals(Level.WARN, eval(Fixtures.facts(storage = StorageInfo(need - 1, 512_000_000_000))).level("free-space-short"))
 
-        assertEquals(10_276_003_840L + 7L * SpaceRule.GIB, SpaceRule.required())
-        assertEquals(14_669_168_640L + 634_332_311L + 116_537_002L + 7L * SpaceRule.GIB, SpaceRule.toStage(Images.FIND_X9U_IN, PackageSets.X9U_IN_SULTRA))
+        assertEquals(10_276_003_840L + 11L * SpaceRule.GIB, SpaceRule.required())
+        assertEquals(14_669_168_640L + 634_332_311L + 116_537_002L + 11L * SpaceRule.GIB, SpaceRule.toStage(Images.FIND_X9U_IN, PackageSets.X9U_IN_SULTRA))
     }
 
     /** 0.4.85: the device report goes by the systems of this phone that fit its Android version. */
@@ -265,7 +293,7 @@ class CompatEvaluatorTest {
         val a56 = eval(bar("SM-A566B", "a56x", SocProps(manufacturer = "Samsung", model = "s5e8855")))
         assertEquals(Level.WARN, a56.level("oneui-unseen"))
         val differs = a56.find(CompatEvaluator.ID_ANDROID_DIFFERS)!!
-        assertEquals("The systems for this tablet need Android 17: update One UI first", differs.title)
+        assertEquals("The systems for this phone need Android 17: update One UI first", differs.title)
         assertTrue(differs.detail, differs.detail.contains("the systems for the Galaxy A56 are Android 17 (SDK 37)"))
         assertNull(a56.find(CompatEvaluator.ID_ANDROID_MATCHES))
         // One UI 8.5 on a phone with no profile is not seen either.

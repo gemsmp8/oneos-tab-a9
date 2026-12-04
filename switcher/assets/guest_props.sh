@@ -108,6 +108,34 @@ drop_stale_memory_lists() {
     return 0
 }
 
+# frp_format <file> <size>: a persistent data block as the guest's PersistentDataBlockService formats one
+# (formatPartitionLocked; see the FRP block in add). Offsets from the block's end: OEM unlock 1 byte, FRP
+# credential 1000, test harness 10000, FRP secret 32, FRP secret magic 8.
+frp_format() {
+    ff=$1; fs=$2
+    dd if=/dev/zero of="$ff" bs=4096 count=$((fs / 4096)) 2>/dev/null || return 1
+    printf '\031\220\030\163' | dd of="$ff" bs=1 seek=32 conv=notrunc 2>/dev/null || return 1
+    printf '\332\302\374\315\271\033\011\210' | dd of="$ff" bs=1 seek=$((fs - 1 - 1000 - 10000 - 32 - 8)) conv=notrunc 2>/dev/null || return 1
+    fd=$( { dd if=/dev/zero bs=32 count=1 2>/dev/null; dd if="$ff" bs=32 skip=1 2>/dev/null; } | sha256sum | cut -d' ' -f1)
+    case "$fd" in [0-9a-f]*) [ ${#fd} = 64 ] || return 1 ;; *) return 1 ;; esac
+    printf "$(echo "$fd" | sed 's/\(..\)/\\x\1/g')" > "$ff.d" 2>/dev/null
+    if [ "$(stat -c %s "$ff.d" 2>/dev/null)" != 32 ]; then
+        fo=""; fh=$fd
+        while [ -n "$fh" ]; do fo="$fo\\$(printf %03o $((0x$(echo "$fh" | cut -c1-2))))"; fh=${fh#??}; done
+        printf "$fo" > "$ff.d" 2>/dev/null
+    fi
+    [ "$(stat -c %s "$ff.d" 2>/dev/null)" = 32 ] && dd if="$ff.d" of="$ff" bs=32 count=1 conv=notrunc 2>/dev/null
+    r=$?; rm -f "$ff.d"; return $r
+}
+
+# frp_valid <node> <size>: the block reads back whole, with the marker and the digest the guest's service checks.
+frp_valid() {
+    [ "$(dd if="$1" bs=4096 2>/dev/null | wc -c)" = "$2" ] || return 1
+    [ "$(dd if="$1" bs=4 skip=8 count=1 2>/dev/null | od -A n -t x1 | tr -d ' \n')" = 19901873 ] || return 1
+    vd=$( { dd if=/dev/zero bs=32 count=1 2>/dev/null; dd if="$1" bs=32 skip=1 2>/dev/null; } | sha256sum | cut -d' ' -f1)
+    [ "$(dd if="$1" bs=32 count=1 2>/dev/null | od -A n -t x1 | tr -d ' \n')" = "$vd" ]
+}
+
 case "$1" in
 add)
     echo "guest_props add: start $(date +%T)"
@@ -123,6 +151,10 @@ add)
         rm -f "$OVR"
     fi
     echo "$BOOT_ID" > "$STAGE/guest_props.boot"
+    # 0.5.28: the same boot outside the stage, for oneos_switch.sh's property space check: preparing
+    # another system replaces the stage and its guest_props.boot (S25+ a957415a: "even right after a
+    # restart" two days after the last one, after sessions of another system in that boot).
+    echo "$BOOT_ID" > /data/local/tmp/oneos_props.boot 2>/dev/null
     # One getprop for the whole host set instead of one per key. An empty
     # value counts as unset (as for Android's readers), so the props an
     # earlier session of this boot blanked (remove) are the guest's again;
@@ -193,6 +225,62 @@ add)
         }
         END { for (j = 0; j < n; j++) print order[j] "=" value[order[j]] }
     ' > "$NEW"
+    # The guest's own FRP block (0.5.18). ro.frp.pst is One UI's FRP partition; the guest's
+    # PersistentDataBlockService read it (its writes go to /dev/null, guest_pdb_readonly.py), so a fresh
+    # guest found One UI's Google account in it and its setup wizard stopped at "Verify your account" with
+    # no way to skip (A36, Nothing OS after Reset data). For the session the property names a loop device
+    # on $STAGE/data/oneos_frp.img: zeros the size of the real partition, the guest's own (Reset data and
+    # Remove take it with the rest of its data), so the guest never reads One UI's FRP record at all.
+    # One UI's value is on the override list (remove puts it back) and in host_frp_pst for the host-state
+    # check at the return. ONEOS_GUEST_OWN_FRP=0 leaves the property alone.
+    FRPK=ro.frp.pst
+    FRPV=$(getprop "$FRPK")
+    case "$FRPV" in ""|/dev/block/loop*|/dev/block/oneos_frp) ;; *) echo "$FRPV" > "$STAGE/host_frp_pst" ;; esac
+    # Only with SELinux permissive (oneos_switch.sh's setenforce 0): enforcing, the loop's kernel reads of the
+    # image are refused (A36: avc denied { read } for kworker on oneos_frp_test.img) and the guest could not boot.
+    if [ "$(getenforce 2>/dev/null)" != Permissive ]; then
+        echo "guest_props: SELinux is $(getenforce 2>/dev/null): $FRPK left as One UI's"
+    elif [ "${ONEOS_GUEST_OWN_FRP:-1}" = 1 ] && [ -n "$FRPV" ] && [ "${FRPV#/dev/block/loop}" = "$FRPV" ] && [ "$FRPV" != /dev/block/oneos_frp ]; then
+        FRPD=$(readlink -f "$FRPV" 2>/dev/null)
+        FRPS=$(blockdev --getsize64 "$FRPD" 2>/dev/null)
+        FRPI="$STAGE/data/oneos_frp.img"
+        case "$FRPS" in ''|0|*[!0-9]*) FRPS="" ;; esac
+        if [ -n "$FRPS" ] && [ $((FRPS % 4096)) = 0 ] && [ "$FRPS" -le 67108864 ]; then
+            # Laid out as the guest's PersistentDataBlockService.formatPartitionLocked writes it (the guest cannot
+            # write it itself: its writes go to /dev/null): the partition marker 0x19901873 and data size 0 after
+            # the 32-byte digest, FRP_SECRET_MAGIC before the all-zero default secret (FRP inactive: the service
+            # deactivates FRP with the default secret), zeros elsewhere, and the digest computeDigestLocked
+            # checks, SHA-256 of 32 zero bytes and the rest of the block. A zeroed block failed its checksum and
+            # took system_server down at boot phase 500 (TestHarnessModeService: "invalid checksum").
+            # Remade every session: nothing in it changes.
+            rm -f "$FRPI"
+            if frp_format "$FRPI" "$FRPS"; then chmod 600 "$FRPI"; else rm -f "$FRPI"; echo "guest_props: could not make $FRPI; $FRPK left as One UI's"; fi
+            FRPL=""
+            [ -f "$FRPI" ] && FRPL=$(losetup -s -f "$FRPI" 2>/dev/null)
+            # The loop's own node is root's 0600 and the guest's system_server (uid 1000) could not open it:
+            # every read failed and the service took that as a bad checksum (builds 148 and 149 never booted;
+            # A36 test in a running session: root-only loop node "Permission denied" as uid 1000, this node
+            # read). $FRPN has the real partition's owner, mode and label.
+            FRPN=/dev/block/oneos_frp
+            rm -f "$FRPN"
+            fmm=$(stat -L -c '%t %T' "$FRPL" 2>/dev/null)
+            if [ -b "$FRPL" ] && [ -n "$fmm" ] &&
+               mknod "$FRPN" b $((0x${fmm% *})) $((0x${fmm#* })) 2>/dev/null &&
+               chown 1000:1000 "$FRPN" && chmod 0600 "$FRPN" &&
+               chcon u:object_r:frp_block_device:s0 "$FRPN" 2>/dev/null &&
+               [ "$(stat -c '%u %a' "$FRPN" 2>/dev/null)" = "1000 600" ] && frp_valid "$FRPN" "$FRPS" &&
+               "$RP" -n "$FRPK" "$FRPN" 2>/dev/null; then
+                echo "$FRPK=$FRPV" >> "$OVR"
+                echo "guest_props: $FRPK=$FRPV overridden to $FRPN ($FRPL) for the session (the guest's own FRP block, $FRPS bytes)"
+            else
+                rm -f "$FRPN"
+                [ -b "$FRPL" ] && losetup -d "$FRPL" 2>/dev/null
+                echo "guest_props: no FRP node for $FRPI ('$FRPL'); $FRPK left as One UI's"
+            fi
+        else
+            echo "guest_props: $FRPK $FRPV ($FRPD) size '$FRPS' not usable; left as One UI's"
+        fi
+    fi
     # Window-level blur (run 31: glass UI flat in places). The Find N6 turns
     # it on in its vendor build.prop, which the GSI does not carry. The guest
     # SurfaceFlinger logged "Disabling blur effects, they are not supported."
@@ -217,6 +305,36 @@ add)
             echo "$BLUR=1" >> "$NEW"
         fi
     fi
+    # 0.5.35, an AOSP SystemUI guest (Pixel, PixelOS, LineageOS; not ColorOS, HyperOS, Nothing OS or One UI):
+    # - Linear brightness slider. AOSP's slider is a gamma curve whose middle is 1/12 of the range (PixelOS
+    #   on the A36: about 25 nits at half way; owner: "even till the middle of bar its not too bright"), where
+    #   One UI's middle is about a third (level 92 of 255). SystemUI and Settings read
+    #   sys.brightness.disable_gamma_conversion when they start (BrightnessUtils); tested live on the A36,
+    #   owner: "brightness is way better". The property is the phone's own, so it goes through the override
+    #   list like the others: One UI's value comes back with the return (a live test without it left
+    #   One UI's slider linear too). ONEOS_GUEST_LINEAR_BRIGHTNESS=0 leaves it.
+    # - Adaptive refresh (the stage's data/oneos_adaptive, oneos_switch.sh: panels with seamless modes at or
+    #   under 120 Hz): SurfaceFlinger's content detection off, so whatever moves renders at the top rate and
+    #   only a still screen renders at the lower rate (SurfaceFlinger's idle timer; the panel stays at its top mode). With it
+    #   on, "normal" animations ran at 60 Hz (owner, A36: "OS feels kinda sluggish").
+    if [ ! -e "$ROOTFS/system/framework/oplus-services.jar" ] && [ ! -e "$ROOTFS/system/framework/miui-services.jar" ] &&
+       [ ! -e "$ROOTFS/system/system_ext/framework/nt-telephony-common.jar" ] && [ ! -e "$ROOTFS/system_ext/framework/nt-telephony-common.jar" ] &&
+       ! grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null; then
+        for kv in "sys.brightness.disable_gamma_conversion=true:${ONEOS_GUEST_LINEAR_BRIGHTNESS:-1}" \
+                  "ro.surface_flinger.use_content_detection_for_refresh_rate=false:$([ -f "$STAGE/data/oneos_adaptive" ] && echo 1 || echo 0)"; do
+            [ "${kv##*:}" = 1 ] || continue
+            kv=${kv%:*}; key=${kv%%=*}; value=${kv#*=}
+            hv=$(getprop "$key")
+            if [ "$hv" = "$value" ]; then
+                echo "guest_props: $key is already $value"
+            elif "$RP" -n "$key" "$value" 2>/dev/null; then
+                echo "$key=$hv" >> "$OVR"
+                echo "guest_props: $key=$value for the session (was '${hv}')"
+            else
+                echo "guest_props: $key could not be set"
+            fi
+        done
+    fi
     # ColorOS's animation level. OPPO's launcher turns its material blur on
     # only when persist.sys.oplus.anim_level is a valid level
     # (PlatformLevelUtils ii.l.h(): 1-4): the app drawer needs level 1
@@ -230,8 +348,18 @@ add)
     # also ships oplus-services.jar but has no oplus-telephony-common.jar.
     # Memory only and in the added list, so remove blanks it again.
     # ONEOS_GUEST_ANIM_LEVEL=0 leaves it unset; 2, 3 or 4 sets that level.
-    AL=persist.sys.oplus.anim_level; ALV=${ONEOS_GUEST_ANIM_LEVEL:-1}
+    # 0.5.32: the level chosen in the guest's OneOS app (Lighter animations: 3) stays for the next starts.
+    # 0.5.57 (owner, A36 ColorOS: "both fps to show on screen"): the refresh-rate overlay (Developer options > Show
+    # refresh rate) also shows the app's render frame rate. SurfaceFlinger reads this only when it starts; it shows
+    # nothing until the overlay is turned on. ONEOS_GUEST_FPS_RENDER=0 leaves it out.
+    if [ "${ONEOS_GUEST_FPS_RENDER:-1}" = 1 ] && ! grep -q '^debug\.sf\.show_refresh_rate_overlay_render_rate=' "$NEW"; then
+        echo "debug.sf.show_refresh_rate_overlay_render_rate=true" >> "$NEW"
+    fi
+    ALS=$(head -c 4 "$STAGE/data/oneos_anim_level" 2>/dev/null | tr -dc 0-9)
+    [ -L "$STAGE/data/oneos_anim_level" ] && ALS=""
+    AL=persist.sys.oplus.anim_level; ALV=${ONEOS_GUEST_ANIM_LEVEL:-${ALS:-1}}
     case "$ALV" in 1|2|3|4) ;; *) ALV="" ;; esac
+    rm -f "$STAGE/data/oneos_bootui/anim_level"
     if [ -n "$ALV" ] && { grep -q '"image": "coloros17-findn6"' "$STAGE/.oneos_stage" ||
             { [ -f "$GSE/framework/oplus-telephony-common.jar" ] && [ -e "$ROOTFS/system/framework/oplus-services.jar" ]; }; }; then
         # A previous return can leave an empty property name behind. Treat an
@@ -247,6 +375,9 @@ add)
             echo "$AL=$ALV" >> "$NEW"
             echo "guest_props: $AL=$ALV for the session (ColorOS launcher material blur level)"
         fi
+        # The level in effect, for the guest's OneOS app (its Lighter animations row).
+        [ -d "$STAGE/data/oneos_bootui" ] && [ ! -L "$STAGE/data/oneos_bootui" ] &&
+            echo "$ALV" > "$STAGE/data/oneos_bootui/anim_level" && chmod 644 "$STAGE/data/oneos_bootui/anim_level"
     fi
     if grep -q '"image": "coloros17-findn6"' "$STAGE/.oneos_stage"; then
         # Framework animation/Gaussian tiers use 3 for high-end; COUI's
@@ -306,6 +437,34 @@ add)
     if [ -n "$CMV" ] && ! grep -qxF "$CM" "$HOST" && ! grep -q '^persist\.sys\.sf\.color_mode=' "$NEW"; then
         echo "$CM=$CMV" >> "$NEW"
         echo "guest_props: $CM=$CMV for the session (One UI's color mode)"
+    fi
+    # Host display install orientation (oneos_switch.sh, host_install_orientation):
+    # tablets such as the Galaxy Tab S12 Ultra (SM-X940, MT6993) report host
+    # installOrientation=3 (ORIENTATION_270) so SurfaceFlinger rotates the landscape
+    # HWC panel (2960x1848) to match the portrait touchscreen (1848x2960). Phone
+    # guest images default to ORIENTATION_0 when this property is unset, leaving the
+    # screen rotated and touch coordinates rotated/skewed. Blanked on return by remove.
+    # ONEOS_GUEST_DISPLAY_ORIENTATION=0 leaves it unset; 1/2/3 or ORIENTATION_* overrides.
+    PDO=ro.surface_flinger.primary_display_orientation
+    PDOI=${ONEOS_GUEST_DISPLAY_ORIENTATION:-$(cat "$STAGE/host_install_orientation" 2>/dev/null)}
+    case "$PDOI" in
+        1|ORIENTATION_90)  PDOV=ORIENTATION_90 ;;
+        2|ORIENTATION_180) PDOV=ORIENTATION_180 ;;
+        3|ORIENTATION_270) PDOV=ORIENTATION_270 ;;
+        *) PDOV="" ;;
+    esac
+    if [ -n "$PDOV" ]; then
+        if grep -qxF "$PDO" "$HOST"; then
+            hv=$(getprop "$PDO")
+            if [ "$hv" != "$PDOV" ] && "$RP" -n "$PDO" "$PDOV" 2>/dev/null; then
+                echo "$PDO=$hv" >> "$OVR"
+                echo "guest_props: $PDO=$hv overridden to $PDOV for the session (One UI's installOrientation $PDOI)"
+            fi
+        else
+            sed -i '/^ro\.surface_flinger\.primary_display_orientation=/d' "$NEW"
+            echo "$PDO=$PDOV" >> "$NEW"
+            echo "guest_props: $PDO=$PDOV for the session (One UI's installOrientation $PDOI)"
+        fi
     fi
     # OxygenOS 16 on a MediaTek Galaxy (A34): the guest's SurfaceFlinger hung in RenderEngine's
     # GL driver load ("Threaded RenderEngine with SkiaGL Backend", then nothing; system_server's
@@ -467,6 +626,29 @@ add)
     }
     GUEST_OPLUS=0
     [ -f "$ROOTFS/system/framework/oplus-services.jar" ] && GUEST_OPLUS=1
+    # 0.5.57, OxygenOS Pad on a Galaxy Tab (Tab S10 FE 811c9c0e: icons, home screen and Recents about twice too
+    # big): OPPO's code sizes its own screens by ro.oplus.density.qhd_default / .fhd_default, 640 and 480 when they
+    # are unset, and the guest shares One UI's property area, where they never are. The launcher pinned its
+    # resources at 640 ("fixDensity=true defaultDensity=640") while the system ran at 326, on a 280 dpi panel.
+    # Both at the density OneOS gives the guest (the UI activator's last choice, data/oneos_auto_density, else One
+    # UI's), for the session; One UI has neither, the return drops them. Tablets only for now: ColorOS phones keep
+    # their path (oplus_resolution_tables.py). ONEOS_GUEST_OPLUS_DENSITY=0 leaves them out.
+    if [ "$GUEST_OPLUS" = 1 ] && [ "${ONEOS_GUEST_FORM:-fold}" = tablet ] && [ "${ONEOS_GUEST_OPLUS_DENSITY:-1}" = 1 ]; then
+        od=$(head -n 1 "$STAGE/data/oneos_auto_density" 2>/dev/null)
+        case "$od" in ''|*[!0-9]*) od=$(sed -n 's/^density=\([0-9]*\) .*/\1/p' "$STAGE/host_display" 2>/dev/null) ;; esac
+        case "$od" in
+            ''|*[!0-9]*) echo "guest_props: OPPO default densities left unset (no density from the activator or One UI)" ;;
+            *)
+                if [ "$od" -ge 120 ] && [ "$od" -le 640 ]; then
+                    for k in ro.oplus.density.qhd_default ro.oplus.density.fhd_default; do
+                        grep -qxF "$k" "$HOST" && { echo "guest_props: $k is One UI's ($(getprop "$k")), left alone"; continue; }
+                        sed -i "/^$(echo "$k" | sed 's/\./\\./g')=/d" "$NEW"
+                        echo "$k=$od" >> "$NEW"
+                    done
+                    echo "guest_props: ro.oplus.density.qhd_default and .fhd_default = $od for the session (OPPO's screens at the guest's density, not 640/480)"
+                fi ;;
+        esac
+    fi
     # ColorOS's records of its last boot's kind, when One UI's own property store holds one
     # (owner's Fold, 11-10: persist.sys.oplus.my_carrier.data_utc_backup with a date of August,
     # written there by a session from before the store was kept apart (0.4.81); every One UI
@@ -512,6 +694,14 @@ add)
     # (S23/S23+ on 0.4.99, "Rx device start failed with status -38"; ColorOS
     # and Pixel alike).
     # Memory only. ONEOS_GUEST_BT_OFFLOAD=1 leaves it as One UI has it.
+    # One UI 9.5 on the F8U (12-03): the guest's audio policy refused the headphones on hardware offload
+    # (setDeviceConnectionState -38, "APM failed to make available A2DP device", sound stayed on the speaker), as
+    # the S23 family did; the phone's AIDL audio HAL has its own Bluetooth module (IModule/bluetooth) for the
+    # software session. Offload off for the session there too.
+    if [ "${ONEOS_GUEST_BT_OFFLOAD:-0}" = 0 ] && [ "${ONEOS_PROFILE:-}" = f8u ] &&
+       grep -qxE 'ro.build.PDA=S948BXXU6ZZK[NU]' "$ROOTFS/system/build.prop" 2>/dev/null; then
+        : > "$STAGE/guest_bt_sw"
+    fi
     if [ "${ONEOS_GUEST_BT_OFFLOAD:-0}" = 0 ] && [ -f "$STAGE/guest_bt_sw" ]; then
         k=persist.bluetooth.a2dp_offload.disabled
         if grep -qxF "$k" "$HOST"; then
@@ -525,6 +715,36 @@ add)
             echo "$k=true" >> "$NEW"
             echo "guest_props: $k=true for the session (A2DP through the vendor's Bluetooth module, as One UI)"
         fi
+    fi
+    # Exynos (0.5.10): One UI describes its A2DP offload only in Samsung's own
+    # properties (persist.bluetooth.samsung.a2dp_offload.cap=sbc-aptx-ssc-hifi on
+    # the Galaxy S26 SM-S942B) and leaves AOSP's ro.bluetooth.a2dp_offload.supported
+    # empty. A guest's Bluetooth stack read that as "no offload" and opened a
+    # software session, which Samsung's Exynos audio HAL never streams to (its A2DP
+    # is the hardware-offload proxy it creates at start): the earbuds connected and
+    # played nothing (S26 ColorOS report cdd92328, "BTAudioSessionAidl ... has NO
+    # port state observer"). The guest now gets AOSP's offload properties with the
+    # codecs both sides know, so it opens the hardware-offload session One UI uses.
+    # Guest property file only; One UI's own are not touched. Qualcomm phones have
+    # their own path above. ONEOS_GUEST_BT_OFFLOAD=1 leaves it out.
+    SAMCAP=$(getprop persist.bluetooth.samsung.a2dp_offload.cap)
+    if [ "${ONEOS_GUEST_BT_OFFLOAD:-0}" = 0 ] && [ "$(getprop ro.soc.manufacturer)" = Samsung ] &&
+       [ -n "$SAMCAP" ] && [ -z "$(getprop ro.bluetooth.a2dp_offload.supported)" ] && [ ! -f "$STAGE/guest_bt_sw" ]; then
+        cap=""
+        for c in $(echo "$SAMCAP" | tr '-' ' '); do
+            case "$c" in sbc|aac|aptx|aptxhd|ldac) cap="${cap:+$cap-}$c" ;; esac
+        done
+        cap=${cap:-sbc}
+        # 0.5.56: AAC as well. Samsung's cap names no aac (sbc-aptx-ssc-hifi), yet the Exynos HAL's primary module
+        # offloads it (its "BT A2DP Out" ports: AUDIO_FORMAT_AAC, AUDIO_FORMAT_SBC). With cap sbc-aptx, AAC earbuds got
+        # a software session, which this HAL never plays: connected, no sound at all (Galaxy A56 ColorOS report
+        # 526e3f8d, A2DP format 0x4000000). A software session is silent here anyway, so AAC offload can only help.
+        case "-$cap-" in *-aac-*) ;; *) cap="$cap-aac" ;; esac
+        for kv in ro.bluetooth.a2dp_offload.supported=true persist.bluetooth.a2dp_offload.disabled=false persist.bluetooth.a2dp_offload.cap=$cap; do
+            sed -i "/^$(printf '%s' "${kv%%=*}" | sed 's/[.]/\\./g')=/d" "$NEW"
+            echo "$kv" >> "$NEW"
+        done
+        echo "guest_props: Exynos A2DP offload for the guest (One UI's Samsung cap '$SAMCAP' -> persist.bluetooth.a2dp_offload.cap=$cap, supported=true, disabled=false)"
     fi
     if [ "${ONEOS_GUEST_BT_OFFLOAD:-0}" = 0 ] && [ "$GUEST_OPLUS" = 0 ]; then
         for k in persist.bluetooth.leaudio_offload.disabled; do
@@ -633,44 +853,82 @@ add)
     # Qualcomm layout past their end: "bqr data length is invalid" 8,544 times
     # in the second session, then GWP-ASan's "0 bytes right of a 48-byte
     # allocation" or a plain SEGV, the process restarts, the headset
-    # reconnects, and so on. The stack has its own switch for Android's
-    # original behaviour, persist.sys.oplus.bt.use_origin
-    # (is_oplus_bt_use_origin in libbluetooth_jni.so, OplusUtils.USE_ORIGIN in
-    # the Bluetooth app; both only read it). With it CategorizeBqrEvent takes
-    # Android's parser, which reads the 48 bytes and tests the length before
-    # every longer layout, and ConfigureBqr takes Android's path (its fatal
-    # checks do not fire: the mask stays below 0x80080000, the action below 3).
-    # The switch is broad: the library asks it at 425 places (codecs, AVRCP,
-    # HCI, L2CAP), and nobody has run a session with it. So it is on only
-    # where the crash is proven, ro.soc.model MT6789 (A16 4G, A15 4G, A07);
-    # the A34 (MT6877) reports ColorOS's Bluetooth working without it, and the
-    # Exynos phones' 56-byte events crash nothing. In memory for the session
-    # (remove deletes it). ONEOS_GUEST_BT_ORIGIN=1 sets it on any phone, =0 on none.
+    # reconnects, and so on.
+    #
+    # 0.4.96 used persist.sys.oplus.bt.use_origin=true as the guard. That flag
+    # is read in 425 places, not just BQR. On the Galaxy A15 (Infinity-X,
+    # MT6789) it also changes the A2DP session lifecycle: the first temporary
+    # stream is stopped while AudioFlinger reopens it with the negotiated
+    # format, and the replacement stays DISABLED forever. A live comparison
+    # on the same connection changed only use_origin to false and restarted
+    # Bluetooth: the replacement session reached STARTED and audio played.
+    #
+    # Disable the dangerous reports themselves instead. Android's BQR client
+    # honors persist.bluetooth.bqr.event_mask=0: the A15 controller confirmed
+    # ConfigureBqr mask 0 after the restart, with no reports or Bluetooth
+    # process restart while A2DP played. Keep OPPO's normal path explicitly on
+    # these phones in case the image defines use_origin=true. Both properties
+    # are in memory for the session and are restored/removed on return.
+    # ONEOS_GUEST_BT_ORIGIN=1 remains an explicit diagnostic override on any
+    # ColorOS guest; any other explicit value leaves phones alone. The family
+    # is all of MediaTek, not MT6789 alone: OPPO's parser reads Qualcomm's BQR
+    # layout on every MediaTek controller, and ro.soc.model alone misses
+    # builds that leave it empty or suffix it (the four-property match is the
+    # one the A2DP recovery in guest_start.sh uses). MT6789 keeps its own
+    # branch: its behavior is device-confirmed on the A15/A16 4G.
     BTO=persist.sys.oplus.bt.use_origin
+    BTQ=persist.bluetooth.bqr.event_mask
     if [ "$GUEST_OPLUS" = 1 ]; then
         soc=$(getprop ro.soc.model)
-        case "${ONEOS_GUEST_BT_ORIGIN:-auto}:$soc" in
-            1:*) why="ONEOS_GUEST_BT_ORIGIN=1" ;;
-            # 0.5.07: no longer by default. With it, OPPO's libbluetooth_jni.so registers only
-            # Android's original natives, but the Bluetooth app still calls OPPO's own at
-            # start (OplusBtNativeChannelUtils.classInitNative): UnsatisfiedLinkError, and
-            # com.android.bluetooth died at every start, so Bluetooth never turned on at all
-            # (A16 4G dbd78088 "Bluetooth doesn't even turn on", A15 d1d7cd5a, A16 0b151c94;
-            # 14 and 22 crashes). The reconnect loop it was for is the lesser harm.
-            # ONEOS_GUEST_BT_ORIGIN=1 still sets it.
-            *) why="" ;;
+        # 0.5.07 upstream removed use_origin's default, but MediaTek phones still need the
+        # BQR off. Keep the family gate; MT6789 stays device-confirmed on the A15/A16 4G.
+        bt_mtk=
+        case "$(getprop ro.board.platform)$(getprop ro.hardware)$(getprop ro.soc.manufacturer)$(getprop ro.soc.model)" in
+            *mt[0-9]*|*MT[0-9]*|*[Mm]edia[Tt]ek*) bt_mtk=1 ;;
         esac
-        if [ -n "$why" ]; then
+        case "${ONEOS_GUEST_BT_ORIGIN:-auto}:$soc" in
+            1:*) bt_origin=true; bt_q=""; why="ONEOS_GUEST_BT_ORIGIN=1" ;;
+            auto:MT6789*|0:MT6789*)
+                bt_origin=false; bt_q=0
+                why="$soc: disable incompatible Bluetooth quality reports without changing A2DP"
+                ;;
+            auto:*|0:*)
+                bt_origin=""; bt_q=""; why=""
+                if [ -n "$bt_mtk" ]; then
+                    bt_origin=false; bt_q=0
+                    if [ -n "$soc" ]; then
+                        why="$soc: disable incompatible Bluetooth quality reports without changing A2DP"
+                    else
+                        why="MediaTek SoC: disable incompatible Bluetooth quality reports without changing A2DP"
+                    fi
+                fi
+                ;;
+            *) bt_origin=""; bt_q=""; why="" ;;
+        esac
+        if [ -n "$bt_origin" ]; then
             if grep -qxF "$BTO" "$HOST"; then
                 hv=$(getprop "$BTO")
-                if [ "$hv" != true ] && "$RP" -n "$BTO" true 2>/dev/null; then
+                if [ "$hv" != "$bt_origin" ] && "$RP" -n "$BTO" "$bt_origin" 2>/dev/null; then
                     echo "$BTO=$hv" >> "$OVR"
-                    echo "guest_props: $BTO=$hv overridden to true for the session ($why)"
+                    echo "guest_props: $BTO=$hv overridden to $bt_origin for the session ($why)"
                 fi
             else
                 sed -i "/^persist\.sys\.oplus\.bt\.use_origin=/d" "$NEW"
-                echo "$BTO=true" >> "$NEW"
-                echo "guest_props: $BTO=true for the session ($why)"
+                echo "$BTO=$bt_origin" >> "$NEW"
+                echo "guest_props: $BTO=$bt_origin for the session ($why)"
+            fi
+        fi
+        if [ -n "$bt_q" ]; then
+            if grep -qxF "$BTQ" "$HOST"; then
+                hv=$(getprop "$BTQ")
+                if [ "$hv" != "$bt_q" ] && "$RP" -n "$BTQ" "$bt_q" 2>/dev/null; then
+                    echo "$BTQ=$hv" >> "$OVR"
+                    echo "guest_props: $BTQ=$hv overridden to $bt_q for the session ($why)"
+                fi
+            else
+                sed -i "/^persist\.bluetooth\.bqr\.event_mask=/d" "$NEW"
+                echo "$BTQ=$bt_q" >> "$NEW"
+                echo "guest_props: $BTQ=$bt_q for the session ($why)"
             fi
         fi
     fi
@@ -697,7 +955,9 @@ add)
     # display, captured by the switch; the same scale guest_prepare.sh gives
     # the display configs of the other systems). 1000 = the Fold's own.
     bm=$(grep 'DisplayDeviceInfo{' "$STAGE/display_modes_host.log" 2>/dev/null | sed -n 's/.*brightnessMaximum \([0-9.]*\).*/\1/p' | head -n 1)
-    sc=$(awk -v m="$bm" 'BEGIN { if (m + 0 >= 1.5 && m + 0 <= 8) printf "%d", 5298.0394 / m + 0.5; else print 1000 }')
+    # The Galaxy Tab S9 FE's LCD (brightnessMaximum 1.176) is scaled from 1.0 (pull request #371); every other phone from 1.5.
+    case "${ONEOS_PROFILE:-}:$(getprop ro.product.model)" in tab-s9-fe:*|tab-s9-fe-5g:*|*:SM-X51*) bmlo=1.0 ;; *) bmlo=1.5 ;; esac
+    sc=$(awk -v m="$bm" -v lo="$bmlo" 'BEGIN { if (m + 0 >= lo + 0 && m + 0 <= 8) printf "%d", 5298.0394 / m + 0.5; else print 1000 }')
     sed -i '/^ro\.oneos\.panel_scale_milli=/d' "$NEW"
     echo "ro.oneos.panel_scale_milli=$sc" >> "$NEW"
     echo "guest_props: panel brightness scale $sc/1000 (One UI's brightnessMaximum ${bm:-unknown})"
@@ -705,6 +965,24 @@ add)
         sed -i '/^persist\.sys\.saupwk_test=/d' "$NEW"
         echo "persist.sys.saupwk_test=1" >> "$NEW"
         echo "guest_props: persist.sys.saupwk_test=1 for the session (no 5 s HAL wait per power key press)"
+    fi
+    # Android 17's libhidlbase: with hwservicemanager.always_sets_disabled=true
+    # (the image's system build.prop, loaded above) every HIDL client first
+    # waits for hwservicemanager.disabled to exist ("Waited for
+    # hwservicemanager.disabled for a second, waiting another..."), which
+    # Android 17's hwservicemanager.rc sets. One UI 8's (Android 16) never
+    # does: on the S22 (SM-S901B, One UI 9.5 on One UI 8, 7ddd73b9) the guest's
+    # vold and surfaceflinger waited forever, gvld never registered and the
+    # start stopped every time. One UI's own answer when it has none: false
+    # while its hwservicemanager runs, true when it does not. Memory only and
+    # in the added list, so remove deletes it again; a value One UI set stays.
+    HSD=hwservicemanager.disabled
+    if { grep -qx 'hwservicemanager\.always_sets_disabled=true' "$NEW" || [ "$(getprop hwservicemanager.always_sets_disabled)" = true ]; } &&
+            ! grep -qxF "$HSD" "$HOST" &&
+            [ -z "$(getprop "$HSD")" ] && ! grep -q "^$HSD=" "$NEW"; then
+        if [ "$(getprop hwservicemanager.ready)" = true ] || [ "$(getprop init.svc.hwservicemanager)" = running ]; then hsv=false; else hsv=true; fi
+        echo "$HSD=$hsv" >> "$NEW"
+        echo "guest_props: $HSD=$hsv for the session (the image's HIDL waits for it; One UI's hwservicemanager does not set it)"
     fi
     # Inner screen status bar (Fold layout): the image brings the Find N6's
     # hole 2102,28:2176,102. OplusStatusBarUtils.isHoleType calls a hole
@@ -742,6 +1020,54 @@ add)
         was=$(sed -n 's/^ro\.oplus\.display\.screenhole\.positon=//p' "$NEW" | tail -n 1)
         sed -i "s/^ro\.oplus\.display\.screenhole\.positon=.*/ro.oplus.display.screenhole.positon=$h/" "$NEW" &&
             echo "guest_props: ro.oplus.display.screenhole.positon=$h for the session ($what; the image's: $was)"
+    fi
+    # Bar-phone ColorOS app-open / recents corner radius (SmoothCornerV2):
+    # OplusLauncher (vq5.e) multiplies ro.oplus.display.rc.size by 1.25f at
+    # G2 weight 2.7; without this prop, Launcher and WindowManager fall back
+    # to the guest image's 132px -> 165px, causing the corner snap ("catches up
+    # to corners"). Calibrating at 89% of host_corner_radius yields ~125px
+    # on S24 FE (113 -> 100 -> 125px), matching its 125.55px corner tangent.
+    # ONEOS_GUEST_OPLUS_RC_SIZE=0 leaves the property unset.
+    if [ "${ONEOS_GUEST_FORM:-fold}" != fold ] && [ "${ONEOS_GUEST_OPLUS_RC_SIZE:-1}" = 1 ] &&
+        grep -q '^ro\.oplus\.' "$NEW" && [ -f "$STAGE/host_corner_radius" ] && [ ! -L "$STAGE/host_corner_radius" ]; then
+        rc_host=$(head -n 1 "$STAGE/host_corner_radius" 2>/dev/null)
+        case "$rc_host" in ''|*[!0-9]*) rc_host="" ;; esac
+        if [ "${rc_host:-0}" -gt 0 ] && [ "${rc_host:-0}" -le 400 ]; then
+            rc=$((rc_host * 89 / 100))
+            [ "$rc" -lt 1 ] && rc=1
+            sed -i '/^ro\.oplus\.display\.rc\.size=/d' "$NEW"
+            echo "ro.oplus.display.rc.size=$rc,$rc,$rc,$rc" >> "$NEW"
+            echo "guest_props: ro.oplus.display.rc.size=$rc,$rc,$rc,$rc for the session (host_corner_radius=${rc_host}px, 89% smooth corner calibration)"
+        fi
+    fi
+    # Mid-range Galaxy A and M phones (0.5.14, owner's A36 on LineageOS: "a bit sluggish"): the
+    # guest's SystemUI draws its rounded corners and cutout as one full-screen layer
+    # (ScreenDecorHwcOverlay) that their composer does not take, so SurfaceFlinger composed the whole
+    # screen on the GPU every frame at 120 Hz (1,325 GPU-missed frames, GPU pinned at 1010 MHz).
+    # Without it the panel's own rounded corners are all there is to see. ONEOS_GUEST_SCREEN_DECOR=1
+    # keeps it.
+    # 0.5.36: not with PixelOS's corner overlay (guest_prepare.sh, OneOSPixelCorners.apk). Without the
+    # layer, apps rounding to the display's radius showed grey corners; on the A36 PixelOS's composer
+    # takes the layer (composition DISPLAY_DECORATION, no GPU composition, live 11-22).
+    case "$(getprop ro.product.model)" in
+        SM-A*|SM-M*|SM-X51*)
+            if [ -f "$STAGE/oem/overlay/OneOSPixelCorners.apk" ] && [ "${ONEOS_GUEST_SCREEN_DECOR:-}" != 0 ]; then
+                echo "guest_props: screen decorations kept on (PixelOS's corners at this phone's radius)"
+            elif [ "${ONEOS_GUEST_SCREEN_DECOR:-0}" != 1 ]; then
+                sed -i '/^debug\.disable_screen_decorations=/d' "$NEW"
+                echo "debug.disable_screen_decorations=true" >> "$NEW"
+                echo "guest_props: debug.disable_screen_decorations=true for the session (mid-range Galaxy: the decor layer went to the GPU every frame)"
+            fi ;;
+    esac
+    # Wi-Fi-only Galaxy (Tab S9 FE SM-X510: ro.radio.noril=yes, ro.carrier=wifi-only): phone images ship
+    # ro.telephony.sim_slots.count=2 (OxygenOS 16); clear it to 0 for the session so telephony queries do not
+    # assume active SIM slots on a device with no modem.
+    if [ "$(getprop ro.radio.noril)" = yes ] || [ "$(getprop ro.radio.noril)" = true ] || [ "$(getprop ro.radio.noril)" = 1 ] || \
+       [ "$(getprop ro.carrier)" = wifi-only ]; then
+        if grep -q '^ro\.telephony\.sim_slots\.count=' "$NEW"; then
+            sed -i 's/^ro\.telephony\.sim_slots\.count=.*/ro.telephony.sim_slots.count=0/' "$NEW" &&
+                echo "guest_props: ro.telephony.sim_slots.count=0 for the session (Wi-Fi-only device)"
+        fi
     fi
     # AppSearch isolated storage: Pixel sets ro.appsearch.feature.enable_isolated_storage=true,
     # and system_server's AppSearch then starts a protected VM through the
@@ -799,6 +1125,132 @@ add)
             echo "guest_props: $MDT=2 for the session (HyperOS fold: cover screen wallpapers)"
         fi
     fi
+    # (from vdcoolok's feat/guest-local-pin, ported 11-19)
+    # HyperOS hides the whole fingerprint UI unless a vendor is named:
+    # FingerprintServiceStubImpl.isFpHardwareDetected() reads
+    # persist.vendor.sys.fp.vendor and reports no hardware for an empty value or
+    # "none", and Settings then shows no fingerprint entry at all (HyperOS run
+    # 11-14: the entry appeared the moment the prop was set by hand). The GSI
+    # carries no vendor props; the phone's sensor is Samsung's AIDL HAL, so the
+    # value only satisfies the check. Memory only, deleted by remove.
+    if [ -e "$ROOTFS/system/system_ext/framework/miui-services.jar" ] || [ -e "$ROOTFS/system_ext/framework/miui-services.jar" ]; then
+        k=persist.vendor.sys.fp.vendor
+        if grep -qxF "$k" "$HOST"; then
+            echo "guest_props: $k is One UI's ($(getprop "$k")), left alone"
+        else
+            sed -i '/^persist\.vendor\.sys\.fp\.vendor=/d' "$NEW"
+            echo "$k=goodix" >> "$NEW"
+            echo "guest_props: $k=goodix for the session (HyperOS shows fingerprint only with a vendor named)"
+        fi
+    fi
+    # HyperOS's fingerprint-on-display glyph: MiuiConfigs.GXZW_SENSOR is
+    # SystemProperties.getBoolean("ro.hardware.fp.fod"), and MiuiFingerPrintFactory
+    # builds MiuiGxzwManager (the lockscreen icon, its animation and the FOD
+    # tap) only when it is true; the sensor still unlocks without it, but
+    # nothing is drawn over it. MiuiGxzwUtils places the glyph from two more
+    # props, read as percentages of the panel's physical size and scaled to the
+    # current resolution, so both are in the phone's physical pixels: the
+    # glyph's top-left corner and its width/height. Written from this phone's
+    # own geometry: Samsung's sensor position (/sys/class/fingerprint/
+    # fingerprint/position, bottom offset and sensor height in mm) and the
+    # panel's physical mode (display_modes_host.log). 13.5 mm across, centred,
+    # so the glyph lands on the sensor at any resolution (S25 Ultra: 587,2251
+    # and 266,266 in 1440x3120, 200 px at 1080x2340).
+    # ro.vendor.localhbm.enable=true with them: Samsung's panel lights the
+    # sensor spot itself (local HBM). Without it HyperOS's SystemUI treats the
+    # sensor as a global-HBM one (MiuiGxzwManager makes MiuiGxzwOverlayView only
+    # when MiuiGxzwUtils.GXZW_LHBM_FINGER and GXZW_CFOD_FINGER are false) and
+    # lays its "hbm_overlay", a full-screen black window at alpha 0.657, over
+    # the lock screen to offset a panel boost that never comes on One UI's
+    # panel: the lock screen ran at a third of its brightness (A36, 11-19). The
+    # flag's only other reader, FodFingerprintServiceStubImpl.fodCallBack, then
+    # leaves "show touches" alone during a sensor touch.
+    if [ -e "$ROOTFS/system/system_ext/framework/miui-services.jar" ] || [ -e "$ROOTFS/system_ext/framework/miui-services.jar" ]; then
+        FOD_MM=$(awk -F, 'NR == 1 { printf "%.2f", $1 + $4 / 2 }' /sys/class/fingerprint/fingerprint/position 2>/dev/null)
+        FOD_PX=$(awk -v mm="${FOD_MM:-0}" '
+            match($0, /resolution=[0-9]+x[0-9]+/) {
+                split(substr($0, RSTART + 11, RLENGTH - 11), a, "x")
+                if (a[1] + 0 <= w) next
+                w = a[1] + 0; h = a[2] + 0
+                if (match($0, /dpi=[0-9.]+/)) d = substr($0, RSTART + 4, RLENGTH - 4) + 0
+            }
+            END {
+                if (w == 0 || h == 0 || d == 0 || mm == 0) exit
+                s = int(13.5 * d / 25.4 + 0.5)
+                x = int((w - s) / 2 + 0.5)
+                y = int(h - mm * d / 25.4 - s / 2 + 0.5)
+                printf "%d,%d %d,%d %dx%d", x, y, s, s, w, h
+            }' "$STAGE/display_modes_host.log" 2>/dev/null)
+        # 0.5.32: MiuiGxzwUtils takes the panel's physical size from persist.sys.miui_default_resolution, and
+        # without it from the running mode: a QHD Galaxy at One UI's FHD+ (the guest runs at One UI's width, S24+
+        # 2c69348f: 1080x2340) then read these 1440 px values as 1080 px ones, the glyph far right and low of the
+        # sensor. The panel's own size, as a Xiaomi QHD phone has it.
+        FOD_RES=${FOD_PX##* }; FOD_PX=${FOD_PX% *}
+        if [ -n "$FOD_PX" ]; then
+            for kv in "ro.hardware.fp.fod=1" "ro.vendor.localhbm.enable=true" "persist.sys.miui_default_resolution=$FOD_RES" \
+                      "persist.vendor.sys.fp.fod.location.X_Y=${FOD_PX% *}" \
+                      "persist.vendor.sys.fp.fod.size.width_height=${FOD_PX#* }"; do
+                k=${kv%%=*}
+                if grep -qxF "$k" "$HOST"; then
+                    echo "guest_props: $k is One UI's ($(getprop "$k")), left alone"
+                    continue
+                fi
+                sed -i "/^$(echo "$k" | sed 's/\./\\./g')=/d" "$NEW"
+                echo "$kv" >> "$NEW"
+            done
+            echo "guest_props: ro.hardware.fp.fod=1, ro.vendor.localhbm.enable=true, glyph ${FOD_PX% *} size ${FOD_PX#* } in physical pixels (sensor ${FOD_MM:-?} mm from the bottom) for the session (HyperOS draws the fingerprint icon)"
+        else
+            echo "guest_props: FOD glyph props left unset (no sensor position or panel mode in the stage); HyperOS draws no fingerprint icon"
+        fi
+    fi
+    # 0.5.32, HyperOS on a QHD Galaxy (S25 Ultra: "behaving like a foldable, everything zoomed in"): the guest
+    # runs the whole 1440 px panel at One UI's dp width (UI activator: 560 for One UI's 560 at QHD, 600 for its
+    # default FHD+), but its base density was One UI's shared ro.sf.lcd_density, Samsung's for the 1080 px mode
+    # (450). HyperOS sizes its display level and layouts against that base, so 560 or 600 over 450 was a 1.24x or
+    # 1.33x zoom. The base for the whole panel instead, for the session (One UI's back at the return): 450 x 1440
+    # / 1080 = 600. Phones run at 1080 or less and folds are left alone. ONEOS_GUEST_QHD_BASE=0 leaves it.
+    if { [ -e "$ROOTFS/system/system_ext/framework/miui-services.jar" ] || [ -e "$ROOTFS/system_ext/framework/miui-services.jar" ]; } &&
+       [ "${ONEOS_GUEST_FORM:-fold}" != fold ] && [ "${ONEOS_GUEST_QHD_BASE:-1}" = 1 ] &&
+       case "${ONEOS_PROFILE:-}:$(getprop ro.product.model)" in tab-s9-fe:*|tab-s9-fe-5g:*|*:SM-X51*) false ;; *) true ;; esac; then
+        LD=ro.sf.lcd_density
+        ld=$(getprop "$LD")
+        # The width the guest runs the panel at. One UI's when One UI runs the whole panel. With One UI at FHD+
+        # on a QHD panel it is the composer's choice: the Snapdragon Ultras and the S25+ give the guest the
+        # whole panel (0.5.34 S25 Ultra 24fdba74/5e384902: guest at 1440 px on base 450, HyperOS's auto density
+        # took 576 to 730, a 1.27x zoom with Control Center cut off on both sides), the Exynos S24+ runs it at
+        # One UI's 1080 (2c69348f, acc35c07, 88682c35). The width the last session ran at (UI activator,
+        # data/oneos_guest_width) when it is one of the two; else the whole panel, but on Exynos One UI's.
+        pw=$(sed -n 's/.* width=\([0-9]*\) .*/\1/p' "$STAGE/host_display" 2>/dev/null)
+        pp=$(sed -n 's/.* physical=\([0-9]*\)$/\1/p' "$STAGE/host_display" 2>/dev/null)
+        gw=$(head -c 8 "$STAGE/data/oneos_guest_width" 2>/dev/null | tr -dc 0-9)
+        [ -L "$STAGE/data/oneos_guest_width" ] && gw=""
+        pws="One UI's width"
+        case "$pw:$pp" in
+            *[!0-9:]*|:*|*:) ;;
+            *) if [ "$pw" != "$pp" ]; then
+                   if [ -n "$gw" ] && { [ "$gw" = "$pw" ] || [ "$gw" = "$pp" ]; }; then
+                       pw=$gw; pws="the last session's"
+                   else
+                       case "$(getprop ro.board.platform)" in
+                           s5e*|exynos*|erd*) pws="One UI's width (Exynos)" ;;
+                           *) pw=$pp; pws="the whole panel" ;;
+                       esac
+                   fi
+               fi ;;
+        esac
+        case "$ld:$pw" in
+            *[!0-9:]*|:*|*:) echo "guest_props: HyperOS base density left at One UI's (${ld:-none}; panel width ${pw:-not recorded})" ;;
+            *) if [ "$pw" -gt 1080 ] && [ "$ld" -ge 120 ] && grep -qxF "$LD" "$HOST"; then
+                   nd=$(( (ld * pw + 540) / 1080 ))
+                   if "$RP" -n "$LD" "$nd" 2>/dev/null; then
+                       echo "$LD=$ld" >> "$OVR"
+                       echo "guest_props: $LD=$nd for the session (HyperOS's base at the $pw px it runs the panel at, $pws; One UI's $ld is its 1080 px mode's)"
+                   fi
+               else
+                   echo "guest_props: HyperOS base density left at One UI's $ld (the guest at $pw px, $pws)"
+               fi ;;
+        esac
+    fi
     # HyperOS's rust runtime (its launcher among the packages): the image's
     # init.hyos_spawner.rc sets rust.runtime_version when zygote runs and
     # starts hyos_spawner on rust.runtime_active=1, and system_server sends
@@ -814,6 +1266,31 @@ add)
             echo "$kv" >> "$NEW"
         done
         echo "guest_props: rust.runtime_version=3.1.0 rust.runtime_active=1 for the session (HyperOS rust packages through hyos_spawner)"
+    fi
+    # HyperOS's visual level (11-19 A36 test, Global OS4.0.5.0: no blur or glass anywhere, also with window
+    # blur allowed). HyperOS picks blur, Control Center glass and animation effects from its device class,
+    # persist.sys.computility(V2).* in the image's product build.prop, which the root-partition filter
+    # above leaves out with Xiaomi's other persist tuning, and from the blur switches in Xiaomi's own vendor
+    # build.prop, which a Galaxy does not have. Memory only, blanked by remove, never over a value One UI
+    # has. ONEOS_GUEST_MIUI_VISUAL=0 leaves them out.
+    if [ "${ONEOS_GUEST_MIUI_VISUAL:-1}" = 1 ] &&
+       { [ -e "$ROOTFS/system/system_ext/framework/miui-services.jar" ] || [ -e "$ROOTFS/system_ext/framework/miui-services.jar" ]; }; then
+        VIS=$(cat "$ROOTFS"/system/build.prop "$ROOTFS"/product/etc/build.prop "$ROOTFS"/system/product/etc/build.prop \
+                  "$ROOTFS"/mi_ext/etc/build.prop "$ROOTFS"/system/mi_ext/etc/build.prop 2>/dev/null |
+              grep -E '^persist\.sys\.computility(V2)?\.(cpulevel|gpulevel|devicelevel|version)=[0-9]+$' | sort -u -t= -k1,1)
+        VIS="$VIS
+persist.sys.background_blur_supported=true
+persist.sys.background_blur_status_default=true
+persist.sys.advanced_visual_release=3
+ro.miui.backdrop_sampling_enabled=true"
+        added=""
+        for kv in $VIS; do
+            k=${kv%%=*}
+            grep -qxF "$k" "$HOST" && { echo "guest_props: $k is One UI's ($(getprop "$k")), left alone"; continue; }
+            sed -i "/^$(echo "$k" | sed 's/\./\\./g')=/d" "$NEW"
+            echo "$kv" >> "$NEW"; added="$added ${kv#persist.sys.}"
+        done
+        [ -n "$added" ] && echo "guest_props: HyperOS visual level for the session:$added"
     fi
     # HyperOS's telephony (xiaomi-opt-telephony.jar, XmTelephonyUtils.ModemProvider)
     # takes the modem's maker from ro.vendor.radio.modem.provider, else from
@@ -855,6 +1332,21 @@ add)
             echo "$k=${tl##*:}" >> "$NEW"
         done
         echo "guest_props: log.tag.XQos, perfflinger_client, DolbyRenderer, RadioProxyEx, com.xiaomi.type = S and AdrenoVK-0 = W for the session (failures and dumps on every frame or call)"
+        # HyperOS Global (11-19, A36, "slightly sluggish"): logd at 35-106 % of a core. Its own debug and info
+        # chatter, per 200,000 lines: MI-SF 27,000, backgroundBlur 13,400, AllInOneBase 7,900, hyper_launcher_app
+        # 7,500, AllInOneConvertDataDebug 6,200, MiuiBlurUtils 5,700, hyos_spawner 4,800, flutter 4,700,
+        # PowerInsight_DisplayCalculator 3,200, the lock screen editor's views 2,500-2,800 each, MIUIInput 2,300.
+        # Down to W: their warnings and errors still reach the log and the reports.
+        VQ=""
+        for t in MI-SF backgroundBlur AllInOneBase hyper_launcher_app AllInOneConvertDataDebug MiuiBlurUtils hyos_spawner \
+                 flutter PowerInsight_DisplayCalculator AllInOneTemplateView Keyguard-Editor-CombinedWallpaperView \
+                 Keyguard-Editor-PagerMarginTransformer Keyguard-Editor-GLTextureView MIUIInput; do
+            k=log.tag.$t
+            grep -qxF "$k" "$HOST" && continue
+            sed -i "/^$(echo "$k" | sed 's/\./\\./g')=/d" "$NEW"
+            echo "$k=W" >> "$NEW"; VQ="$VQ $t"
+        done
+        [ -n "$VQ" ] && echo "guest_props: log.tag = W for the session (HyperOS's debug chatter):$VQ"
         # HyperOS's SurfaceFlinger pre-warms its shaders at start with fake
         # layers, and died there on two phones (0.4.38): S24 Ultra 548e7b73
         # SIGSEGV in DolbyRenderer::requiresDolbyEffect, A57 609d7c2f abort
@@ -1027,6 +1519,20 @@ add)
         echo "vendor.vivoconfigstore.ready=1" >> "$NEW"
         echo "guest_props: vendor.vivoconfigstore.ready=1 (no 550 ms wait per vivo feature lookup)"
     fi
+    # vivo's camera finds its phone's settings by ro.product.model.bbk (0.5.51, Fold5 OriginOS 03202cec): VivoCamera's
+    # FeatureConfig loads FeatureConfig_meat_<project>, and that property is vivo's vendor's, so with Samsung's vendor
+    # it read "unknown", the common config had no zoom table for the back camera and the camera closed at every
+    # start (configMeatZoomSceneConfig: moduleZoomConfig is null, photo|back). The image's own project
+    # (ro.product.system.device, PD2609 for the PD2609MA build) is given when the phone has none. ONEOS_GUEST_VIVO_BBK=0: off.
+    if [ -f "$ROOTFS/system/framework/vivo-services.jar" ] && [ "${ONEOS_GUEST_VIVO_BBK:-1}" = 1 ] &&
+       [ -z "$(getprop ro.product.model.bbk)" ]; then
+        bbk=$(sed -n 's/^ro\.product\.system\.device=//p' "$ROOTFS/system/build.prop" 2>/dev/null | tail -n 1 | tr -dc 'A-Za-z0-9_')
+        if [ -n "$bbk" ]; then
+            sed -i '/^ro\.product\.model\.bbk=/d' "$NEW"
+            echo "ro.product.model.bbk=$bbk" >> "$NEW"
+            echo "guest_props: ro.product.model.bbk=$bbk (vivo's camera settings for this build)"
+        fi
+    fi
     # The garbage collector the image's ART code was compiled for (0.4.60). An
     # image's boot image (system/framework/boot.art) and its apps' odex files
     # are built for one collector: CC, with read barriers, or CMC (userfaultfd),
@@ -1183,6 +1689,222 @@ add)
         { echo "screen=$inner"; echo "battery=$mah"; } > "$STAGE/nt_about.txt"
         echo "guest_props: Nothing About phone: ${gb:-?} GB, ${cpu:-?}, panels ${inner:-?}\" ${cover:+and $cover\" }, ${mah:-?} mAh"
     fi
+    # ColorOS/OxygenOS on a Galaxy with an in-display sensor (0.5.20, A36): OPPO's fingerprint service and
+    # SystemUI read the sensor kind from persist.vendor.fingerprint.sensor_type (OplusFingerprintSupportUtils;
+    # "unknow" without it: no icon on the lock screen, "swipe up for fingerprint unlock") and place the icon by
+    # persist.vendor.fingerprint.optical.iconlocation, its centre in px from the panel's bottom edge
+    # (SystemUI: udfpsBottomPadding = location - size / 2), and .iconsize. Read once at boot, so set here.
+    # The kind from One UI's floating features, the centre as guest_prepare.sh computes it for OneOSUdfps
+    # (the sysfs margin plus half the area height, at the panel's physical dpi).
+    if [ "$GUEST_OPLUS" = 1 ]; then
+        FF=/system/etc/floating_feature.xml
+        fpf=$(sed -n 's/.*<SEC_FLOATING_FEATURE_BIOAUTH_CONFIG_FINGERPRINT_FEATURES>\([^<]*\)<.*/\1/p' "$FF" 2>/dev/null | head -n 1)
+        case "$fpf" in *ultrasonic*) fpt=ultrasonic ;; *optical*) fpt=optical ;; *) fpt="" ;; esac
+        UPOS=$(head -n 1 /sys/class/fingerprint/fingerprint/position 2>/dev/null)
+        ULINE=$(grep 'type INTERNAL' "$STAGE/display_host.txt" 2>/dev/null | grep 'FLAG_ALLOWED_TO_BE_DEFAULT_DISPLAY' | head -n 1)
+        UDPI=$(printf '%s\n' "$ULINE" | sed -n 's/.*density [0-9]*, \([0-9.]*\) x [0-9.]* dpi.*/\1/p')
+        # OPPO's SystemUI places the icon in the pixels of the resolution the panel runs at, the sysfs position is in
+        # the physical panel's: scaled by the two widths (0.5.22, S24 Ultra: a 1440 px panel at 1080, the icon a
+        # quarter too high, "in heaven"; the A36 runs at its physical 1080). The size, 196 px at 1080, the same way.
+        UMODE=$(printf '%s\n' "$ULINE" | sed -n 's/.*[^0-9]\([0-9][0-9]*\) x [0-9][0-9]*, modeId.*/\1/p')
+        UPHYS=$(printf '%s\n' "$ULINE" | sed -n 's/.*physicalDisplayWidth=\([0-9]*\).*/\1/p')
+        # 0.5.32: the panel's own density (its widest mode's dpi in One UI's SurfaceFlinger), as the HyperOS glyph
+        # and OneOSUdfps take it: the display line's dpi is the running mode's, and on a QHD panel at FHD+ (S25+:
+        # 386 for 515) the icon sat a quarter too low after the scaling below.
+        UPPI=$(awk 'match($0, /resolution=[0-9]+x[0-9]+/) { split(substr($0, RSTART + 11, RLENGTH - 11), a, "x"); if (a[1] + 0 <= w) next;
+            w = a[1] + 0; if (match($0, /dpi=[0-9.]+/)) d = substr($0, RSTART + 4, RLENGTH - 4) + 0 } END { if (w && d >= 100) print d }' "$STAGE/display_modes_host.log" 2>/dev/null)
+        # Without the modes log the display line's dpi is the running mode's: back to the panel's by the two widths
+        # (vdcoolok's S25 Ultra 9dde4045, 0.5.50: 375.8 dpi scaled twice, the centre at 414 for 552).
+        if [ -n "$UPPI" ]; then UDPI=$UPPI
+        elif [ "${UMODE:-0}" -gt 0 ] 2>/dev/null && [ "${UPHYS:-0}" -gt 0 ] 2>/dev/null && [ -n "$UDPI" ]; then
+            UDPI=$(awk -v d="$UDPI" -v m="$UMODE" -v p="$UPHYS" 'BEGIN { printf "%.5f", d * p / m }')
+        fi
+        # OPPO's SystemUI zooms both props by its own stable/base display width ("1080P in 2k -> zoomIn", "2k in 2k
+        # -> do nothing"), so they are in the pixels of the width the GUEST runs the panel at, not One UI's: with
+        # One UI at FHD+ a Snapdragon Ultra or S25+ gives the guest the whole panel (vdcoolok's S25 Ultra at FHD+,
+        # 9dde4045: guest stableWidth = baseWidth = 1440, our 1080-scaled centre sat ~10 mm under the sensor; his
+        # pull request #152 used the panel's pixels), the Exynos S24+ runs it at One UI's width. The same choice as
+        # the HyperOS base density above: the last session's width (UI activator, data/oneos_guest_width) when it
+        # is one of the two, else the whole panel, on Exynos One UI's.
+        UGW=$UMODE
+        if [ "${UMODE:-0}" -gt 0 ] 2>/dev/null && [ "${UPHYS:-0}" -gt 0 ] 2>/dev/null && [ "$UMODE" != "$UPHYS" ]; then
+            ugw=$(head -c 8 "$STAGE/data/oneos_guest_width" 2>/dev/null | tr -dc 0-9)
+            [ -L "$STAGE/data/oneos_guest_width" ] && ugw=""
+            if [ -n "$ugw" ] && { [ "$ugw" = "$UMODE" ] || [ "$ugw" = "$UPHYS" ]; }; then UGW=$ugw
+            else case "$(getprop ro.board.platform)" in s5e*|exynos*|erd*) ;; *) UGW=$UPHYS ;; esac
+            fi
+        fi
+        fpl=$(echo "$UPOS $UDPI ${UGW:-0} ${UPHYS:-0}" | awk '{ n = split($1, p, ","); dpi = $2; k = ($3 > 0 && $4 > 0) ? $3 / $4 : 1;
+            if (n < 6 || dpi < 100 || p[1] <= 0) exit; printf "%d", (p[1] + p[4] / 2) * dpi / 25.4 * k + 0.5 }')
+        fps=$(echo "${UGW:-1080}" | awk '{ printf "%d", 196 * ($1 > 0 ? $1 : 1080) / 1080 + 0.5 }')
+        if [ -n "$fpt" ] && [ -n "$fpl" ]; then
+            for kv in "persist.vendor.fingerprint.sensor_type=$fpt" "persist.vendor.fingerprint.optical.iconlocation=$fpl" \
+                      "persist.vendor.fingerprint.optical.iconsize=$fps"; do
+                drop_new "${kv%%=*}"
+                echo "$kv" >> "$NEW"
+            done
+            echo "guest_props: OPPO fingerprint: $fpt sensor, icon centre ${fpl}px from the bottom, size $fps (from '$UPOS' at $UDPI dpi, panel ${UPHYS:-?} px wide, One UI at ${UMODE:-?}, guest at ${UGW:-?})"
+            # vdcoolok's fingerprint wave in ColorPanoramicSystemUI.apk (scripts/patch-coloros-fp-wave.py, made on the
+            # S25 Ultra): glyph first at the wake, the full wave over home after the unlock, no black dim layer. Only
+            # for ultrasonic sensors; optical ones keep ColorOS's own highlight flow. ONEOS_GUEST_FP_WAVE=0 turns it off.
+            drop_new ro.oneos.fp_wave
+            if [ "$fpt" = ultrasonic ] && [ "${ONEOS_GUEST_FP_WAVE:-1}" = 1 ]; then
+                echo "ro.oneos.fp_wave=1" >> "$NEW"
+                echo "guest_props: ro.oneos.fp_wave=1 (ColorOS fingerprint wave, ultrasonic sensor)"
+            fi
+            # The panel lights the spot itself (local HBM, as One UI's fingerprint service reads it): ColorOS's
+            # lock screen then keeps its brightness instead of its dim layer (patch-coloros-keyguard-lhbm.py).
+            if [ "$fpt" = optical ] && [ -e /sys/class/lcd/panel/local_hbm ] &&
+               grep -q '<SEC_FLOATING_FEATURE_LCD_CONFIG_LOCAL_HBM>1</SEC_FLOATING_FEATURE_LCD_CONFIG_LOCAL_HBM>' "$FF" 2>/dev/null; then
+                drop_new ro.oneos.fp_lhbm
+                echo "ro.oneos.fp_lhbm=1" >> "$NEW"
+                echo "guest_props: ro.oneos.fp_lhbm=1 (the panel lights the fingerprint spot itself)"
+            fi
+        else
+            echo "guest_props: OPPO fingerprint: no in-display sensor known (features '${fpf}', position '${UPOS}', dpi '${UDPI}')"
+        fi
+    fi
+    # Infinity-X's keyguard fingerprint ring (SystemUI_glyph.apk, OneOSGlyphView from vdcoolok's pull request #152;
+    # owner 11-28: his fix for Infinity-X): its place as ten-thousandths of the panel's width and height, from this
+    # phone's own sensor position (sysfs: bottom margin, x offset, area height in mm, as guest_prepare.sh's
+    # OneOSUdfps reads it) at the panel's density; a 5 mm radius (his S25 Ultra ring, 98 px of 1440). Fractions,
+    # so the ring lands on the sensor at any resolution the guest runs at. No in-display sensor: no ring.
+    if grep -q '^ro\.infinity\.' "$ROOTFS/system/build.prop" 2>/dev/null; then
+        GPOS=$(head -n 1 /sys/class/fingerprint/fingerprint/position 2>/dev/null)
+        GLINE=$(grep 'type INTERNAL' "$STAGE/display_host.txt" 2>/dev/null | grep 'FLAG_ALLOWED_TO_BE_DEFAULT_DISPLAY' | head -n 1)
+        GWH=$(printf '%s\n' "$GLINE" | sed -n 's/.*physicalDisplayWidth=\([0-9]*\) physicalDisplayHeight=\([0-9]*\).*/\1 \2/p')
+        GDPI=$(awk 'match($0, /resolution=[0-9]+x[0-9]+/) { split(substr($0, RSTART + 11, RLENGTH - 11), a, "x"); if (a[1] + 0 <= w) next;
+            w = a[1] + 0; if (match($0, /dpi=[0-9.]+/)) d = substr($0, RSTART + 4, RLENGTH - 4) + 0 } END { if (w && d >= 100) print d }' "$STAGE/display_modes_host.log" 2>/dev/null)
+        GFR=$(echo "$GPOS $GWH $GDPI" | awk '{ n = split($1, p, ","); w = $2; h = $3; dpi = $4;
+            if (n < 6 || w < 100 || h < 100 || dpi < 100 || p[1] <= 0) exit; ppm = dpi / 25.4;
+            x = w / 2 + p[2] * ppm; y = h - (p[1] + p[4] / 2) * ppm; r = 5 * ppm;
+            if (x > 0 && x < w && y > 0 && y < h) printf "%d %d %d", x / w * 10000 + 0.5, y / h * 10000 + 0.5, r / w * 10000 + 0.5 }')
+        drop_new ro.oneos.fp_glyph
+        if [ -n "$GFR" ]; then
+            echo "ro.oneos.fp_glyph=$GFR" >> "$NEW"
+            echo "guest_props: ro.oneos.fp_glyph=$GFR (Infinity-X fingerprint ring, from '$GPOS', panel ${GWH:-?} at ${GDPI:-?} dpi)"
+        else
+            echo "guest_props: Infinity-X fingerprint ring left out (no in-display sensor known: '$GPOS', panel '${GWH}', dpi '${GDPI}')"
+        fi
+    fi
+    # Hardware Codec2 components on Exynos (0.5.33+ S24 FE 97db2ff1: mediaserver64 queried
+    # samsung.hardware.media.c2@1.2-service for all 15 c2.exynos.* codecs and skipped every one of
+    # them without a "not found in xml" or "disabled" log, leaving only c2.android.* software codecs,
+    # because Codec2InfoBuilder filters out non-.avc.* vendor codecs when debug.stagefright.ccodec
+    # is 1 or 2). Explicitly set 4 when /vendor/etc declares c2.exynos codecs so hardware AVC/HEVC/
+    # VP8/VP9/AV1 encoders and decoders stay in MediaCodecList. ONEOS_GUEST_CCODEC=keep leaves as is.
+    # ColorOS/OxygenOS guests only (tested there; 0.5.37 review of pull request #355).
+    if [ "${ONEOS_GUEST_CCODEC:-4}" != keep ] && { [ -d "$ROOTFS/my_product" ] || [ -e "$ROOTFS/system/framework/oplus-services.jar" ]; } && \
+       grep -qE 'name="c2\.exynos\.' /vendor/etc/media_codecs*.xml 2>/dev/null; then
+        key=debug.stagefright.ccodec
+        if grep -qxF "$key" "$HOST"; then
+            hv=$(getprop "$key")
+            if [ "$hv" != 4 ] && "$RP" -n "$key" 4 2>/dev/null; then
+                echo "$key=$hv" >> "$OVR"
+                echo "guest_props: $key=$hv overridden to 4 for the session (keeps Exynos Codec2 codecs)"
+            fi
+        else
+            drop_new "$key" || true
+            echo "$key=4" >> "$NEW"
+            echo "guest_props: $key=4 for the session (keeps Exynos Codec2 codecs)"
+        fi
+    fi
+    # GPU composition for SurfaceFlinger VirtualDisplays on non-Qualcomm HWC (S24 FE 97db2ff1: Exynos
+    # HWC returned getRenderIntents BAD_PARAMETER 4 on OPLUSScreenRecording, SF logged "Invalid
+    # device requested composition type change: Client (1) --> Device (2)" and "advanceFrame: no
+    # buffer, bailing out (-12)", and 0 frames reached the recorder). Set debug.sf.enable_hwc_vds=0
+    # so SurfaceFlinger uses GPU composition for VirtualDisplays. ONEOS_GUEST_HWC_VDS=1 keeps HWC VDS.
+    # ColorOS/OxygenOS guests only (their screen recorder; 0.5.37 review of pull request #355).
+    if [ "${ONEOS_GUEST_HWC_VDS:-0}" != 1 ] && [ "$(getprop ro.soc.manufacturer)" != QTI ] && { [ -d "$ROOTFS/my_product" ] || [ -e "$ROOTFS/system/framework/oplus-services.jar" ]; }; then
+        key=debug.sf.enable_hwc_vds
+        if grep -qxF "$key" "$HOST"; then
+            hv=$(getprop "$key")
+            if [ "$hv" != 0 ] && [ "$hv" != false ] && "$RP" -n "$key" 0 2>/dev/null; then
+                echo "$key=$hv" >> "$OVR"
+                echo "guest_props: $key=$hv overridden to 0 for the session (GPU VirtualDisplay on non-QTI HWC)"
+            fi
+        else
+            drop_new "$key" || true
+            echo "$key=0" >> "$NEW"
+            echo "guest_props: $key=0 for the session (GPU VirtualDisplay on non-QTI HWC)"
+        fi
+    fi
+    # Disable ColorOS UniRender compose-uni before SurfaceFlinger boots on non-Qualcomm phones
+    # (guest_prepare.sh disables sys_global_uni_render_list.xml, which only flips persist after SF
+    # already booted with sys.unirender.composeuni.boot=1 and attached UniRenderSurface to Display 1
+    # and ScreenRecording's VirtualDisplay). ONEOS_GUEST_UNIRENDER=1 keeps it.
+    if [ "${ONEOS_GUEST_UNIRENDER:-0}" != 1 ] && [ "$(getprop ro.soc.manufacturer)" != QTI ] && [ -d "$ROOTFS/my_product" ]; then
+        for key in ro.oplus.sys.unirender.composeuni.enable persist.sys.unirender.composeuni.enable; do
+            if grep -qxF "$key" "$HOST"; then
+                hv=$(getprop "$key")
+                if { [ "$hv" = true ] || [ "$hv" = 1 ]; } && "$RP" -n "$key" false 2>/dev/null; then
+                    echo "$key=$hv" >> "$OVR"
+                    echo "guest_props: $key=$hv overridden to false for the session (UniRender compose-uni off)"
+                fi
+            else
+                drop_new "$key" || true
+                echo "$key=false" >> "$NEW"
+                echo "guest_props: $key=false for the session (UniRender compose-uni off)"
+            fi
+        done
+    fi
+    # Video thumbnail extraction on non-Qualcomm GPUs (S24 FE Exynos Xclipse 940):
+    # StagefrightMetadataRetriever -> FrameDecoder defaults to surface mode via c2.exynos.h264.decoder +
+    # renderfright (libstagefright_framecapture_utils.so) when media.stagefright.thumbnail.prefer_hw_codecs=true.
+    # Renderfright's GLSL shader compiles "uniform sampler3D tonemapper" without #version 300 es / extension
+    # ("ERROR: 0:3: 'sampler3D' : Illegal use of reserved word"), failing program link and returning a black
+    # first-frame thumbnail for ScreenRecorder MP4s in ColorOS Gallery even though frame 0 itself is valid.
+    # Setting prefer_hw_codecs=false makes FrameDecoder use CPU buffer mode (c2.android.avc.decoder) for
+    # thumbnails only (video playback still uses c2.exynos.* hardware codecs). ONEOS_GUEST_THUMB_SW=0 leaves it.
+    # ColorOS/OxygenOS guests only (their Gallery; 0.5.37 review of pull request #355).
+    if [ "${ONEOS_GUEST_THUMB_SW:-1}" = 1 ] && [ "$(getprop ro.soc.manufacturer)" != QTI ] && { [ -d "$ROOTFS/my_product" ] || [ -e "$ROOTFS/system/framework/oplus-services.jar" ]; }; then
+        key=media.stagefright.thumbnail.prefer_hw_codecs
+        if grep -qxF "$key" "$HOST"; then
+            hv=$(getprop "$key")
+            if [ "$hv" != false ] && [ "$hv" != 0 ] && "$RP" -n "$key" false 2>/dev/null; then
+                echo "$key=$hv" >> "$OVR"
+                echo "guest_props: $key=$hv overridden to false for the session (avoids renderfright sampler3D shader fail on non-QTI GPU thumbnails)"
+            fi
+        else
+            drop_new "$key" || true
+            echo "$key=false" >> "$NEW"
+            echo "guest_props: $key=false for the session (avoids renderfright sampler3D shader fail on non-QTI GPU thumbnails)"
+        fi
+    fi
+    # ColorOS Settings -> About device processor line reads ro.product.oplus.cpuinfo
+    # via DeviceProcessorConfig (/my_stock/etc/extension/config_processor_com.android.settings.xml);
+    # without a match in that XML (Samsung Exynos SoCs are absent), OplusDeviceInfoUtils logs
+    # "getCpuInfo: info from parser: null" and shows just "1 core" / core-only fallback.
+    # guest_prepare.sh adds the Exynos model entries into the bound XML; expose the SoC key here.
+    # ONEOS_GUEST_OPLUS_CPU=0 leaves it out.
+    if [ "$GUEST_OPLUS" = 1 ] && [ "${ONEOS_GUEST_OPLUS_CPU:-1}" = 1 ]; then
+        soc=$(getprop ro.soc.model)
+        mod=$(getprop ro.product.vendor.model)
+        [ -n "$mod" ] || mod=$(getprop ro.product.model)
+        ocpu=""
+        case "$soc" in
+            s5e9945)
+                case "$mod" in
+                    SM-S721*) ocpu=s5e9945e ;;
+                    *) ocpu=s5e9945 ;;
+                esac ;;
+            s5e9955|s5e9965|s5e9925|s5e8855|s5e8845|s5e8835|s5e8825) ocpu="$soc" ;;
+        esac
+        if [ -n "$ocpu" ]; then
+            key=ro.product.oplus.cpuinfo
+            if grep -qxF "$key" "$HOST"; then
+                hv=$(getprop "$key")
+                if [ "$hv" != "$ocpu" ] && "$RP" -n "$key" "$ocpu" 2>/dev/null; then
+                    echo "$key=$hv" >> "$OVR"
+                    echo "guest_props: $key=$hv overridden to $ocpu for the session (ColorOS About device processor name & core count)"
+                fi
+            else
+                drop_new "$key" || true
+                echo "$key=$ocpu" >> "$NEW"
+                echo "guest_props: $key=$ocpu for the session (ColorOS About device processor name & core count)"
+            fi
+        fi
+    fi
     echo "guest_props add: batch $(date +%T)"
     if "$RP" -n -f "$NEW" 2>/dev/null; then
         cut -d= -f1 "$NEW" > "$ADDED"
@@ -1209,6 +1931,25 @@ add)
             g=$(cat "$ROOTFS"/system/build.prop "$GSE"/etc/build.prop \
                 "$GPR"/etc/build.prop "$ROOTFS"/my_*/build.prop "$ROOTFS"/mi_ext/etc/build.prop 2>/dev/null | sed -n "s/^$key=//p" | tail -n 1)
             h=$(getprop "$key")
+            # 0.5.49: an image without these keys (OriginOS: Fold5 6b332ef2, "Notification:
+            # ACH_Spaceline.ogg", "Couldn't open fd for content://settings/system/notification_sound")
+            # kept One UI's names, which are not among its sounds: no default notification sound or
+            # ringtone was ever set. When One UI's file is not in the guest's own folder for the key,
+            # the guest's first sound there is used for the session.
+            if [ -z "$g" ] && [ -n "$h" ]; then
+                case $key in
+                    ro.config.ringtone) sub=ringtones ;;
+                    ro.config.notification_sound) sub=notifications ;;
+                    *) sub=alarms ;;
+                esac
+                have=0; first=""
+                for d in "$ROOTFS"/system/media/audio/$sub "$GPR"/media/audio/$sub "$GSE"/media/audio/$sub "$ROOTFS"/my_*/media/audio/$sub; do
+                    [ -d "$d" ] || continue
+                    [ -e "$d/$h" ] && have=1
+                    [ -n "$first" ] || first=$(ls "$d" 2>/dev/null | grep -i -E '\.(ogg|mp3|m4a|wav|flac)$' | sort | head -n 1)
+                done
+                [ $have = 0 ] && [ -n "$first" ] && g=$first
+            fi
             [ -n "$g" ] && [ -n "$h" ] && [ "$g" != "$h" ] || continue
             echo "$key=$h" >> "$OVR" && "$RP" -n "$key" "$g" 2>/dev/null &&
                 echo "guest_props: $key=$g for the session (One UI: $h)"
@@ -1280,6 +2021,49 @@ add)
                 echo "guest_props: $key='$g' for the session (One UI: $h; the guest has no 32-bit zygote)"
         done
     fi
+    # 120 Hz low-latency SurfaceFlinger work durations for non-Qualcomm ColorOS guests (keeps panel responsive at ~12.8 ms pipeline).
+    # Non-Qualcomm phones with a 120 Hz mode only (0.5.37 review of pull request #355: as written it also ran on
+    # Snapdragon and on 60/90 Hz panels).
+    if [ "${ONEOS_GUEST_SF_LOW_LATENCY:-1}" = 1 ] && [ "$(getprop ro.soc.manufacturer)" != QTI ] &&
+       grep -qE 'fps=1(19|20)\.' "$STAGE/display_host.txt" 2>/dev/null &&
+       { [ -e "$ROOTFS/system/framework/oplus-services.jar" ] || [ -L "$ROOTFS/system/framework/oplus-services.jar" ]; }; then
+        for kv in \
+            debug.sf.use_phase_offsets_as_durations=1 \
+            debug.sf.late.app.duration=8333333 \
+            debug.sf.late.sf.duration=4500000 \
+            debug.sf.early.app.duration=8333333 \
+            debug.sf.early.sf.duration=4500000 \
+            debug.sf.earlyGl.app.duration=8333333 \
+            debug.sf.earlyGl.sf.duration=4500000; do
+            key=${kv%%=*}; val=${kv#*=}
+            h=$(getprop "$key")
+            [ "$h" != "$val" ] || continue
+            if [ -n "$h" ] && ! grep -qxF "$key" "$ADDED" 2>/dev/null; then
+                echo "$key=$h" >> "$OVR"
+            elif [ -z "$h" ] && ! grep -qxF "$key" "$ADDED" 2>/dev/null; then
+                echo "$key" >> "$ADDED"
+            fi
+            "$RP" -n "$key" "$val" 2>/dev/null
+        done
+        echo "guest_props: SurfaceFlinger 120Hz low-latency durations enabled (8.33ms app / 4.5ms sf)"
+    fi
+    # Vsync phase offsets on a phone that also runs SurfaceFlinger on durations (11-19 report
+    # 5d0564ae, A36 on One UI 9.5: the guest's surfaceflinger aborted at once, "debug.sf.
+    # early_phase_offset_ns is set to 500000 but expecting duration", black screen, return after 30 s).
+    # With debug.sf.use_phase_offsets_as_durations=1 AOSP's WorkDuration refuses any phase offset
+    # property that is set; One UI's own surfaceflinger lives with it, a newer one does not. Each one
+    # is "-1" for the session (SurfaceFlinger's "not set"; an empty value reads as 0, still set).
+    # 0.5.38: the vendor's ro.surface_flinger phase offsets too (Galaxy A25 on OxygenOS 16, 85e56eb4, 0.5.37's
+    # 120 Hz durations above: "ro.surface_flinger.vsync_event_phase_offset_ns is set but expecting duration",
+    # black screen, return after 30 s).
+    if [ "$(getprop debug.sf.use_phase_offsets_as_durations)" = 1 ]; then
+        for key in $(getprop | sed -n 's/^\[\(debug\.sf\.[a-z_]*phase_offset[a-z_]*_ns\)\]: \[-\{0,1\}[0-9][0-9]*\]$/\1/p;s/^\[\(ro\.surface_flinger\.[a-z_]*phase_offset[a-z_]*_ns\)\]: \[-\{0,1\}[0-9][0-9]*\]$/\1/p'); do
+            h=$(getprop "$key")
+            [ "$h" != -1 ] || continue
+            echo "$key=$h" >> "$OVR" && "$RP" -n "$key" -1 2>/dev/null &&
+                echo "guest_props: $key=-1 for the session (One UI: $h; SurfaceFlinger runs on durations here)"
+        done
+    fi
     # A Qualcomm-built guest on an Exynos phone (Galaxy S26+, 4cad07e6, 0.4.19).
     # ColorOS's zygote preloads libqti_performance.so only when
     # Build.IS_QCOM_PLATFORM is true, which framework.jar computes from
@@ -1291,13 +2075,124 @@ add)
     # few seconds, then the return. QPerformance.jar is in the guest's boot image,
     # so it cannot be patched; the image's own value for the session instead,
     # whenever the guest ships that library and the phone is not Qualcomm's.
+    rm -f "$STAGE/host_boot_hardware"
     if [ -f "$ROOTFS/system/system_ext/lib64/libqti_performance.so" ]; then
         h=$(getprop ro.boot.hardware)
         case "$h" in
             qcom*) ;;
             *) echo "ro.boot.hardware=$h" >> "$OVR" && "$RP" -n ro.boot.hardware qcom 2>/dev/null &&
-                   echo "guest_props: ro.boot.hardware=qcom for the session (One UI: $h; the guest's zygote then preloads its Qualcomm perf library)" ;;
+                   printf '%s\n' "$h" > "$STAGE/host_boot_hardware" &&
+                   echo "guest_props: ro.boot.hardware=qcom for boot (One UI: $h; zygote preloads libqti_performance.so, then UI Activator restores $h)" ;;
         esac
+    fi
+    # Experimental tester builds only (0.5.35-oneui8test1; oneos_root.sh starts this pair only with
+    # ONEOS_A17_ON_A16=1): One UI 9.5 (Android 17, SDK 37) on a phone still on One UI 8.0/8.5 (Android 16,
+    # SDK 36). The guest framework is Android 17's, but it reads the platform version from these phone-wide
+    # props, which are One UI 8's: Build.VERSION.SDK_INT would say 36 under Android 17 code, and the
+    # framework's own version checks and every app's (target SDK, API levels) would take Android 16 paths.
+    # The image's own values for the session through the override list, so `remove` puts One UI's back
+    # before One UI's system_server reads them. Any other guest, and One UI 9.5 on a One UI 9 phone, already
+    # has the phone's version. The minor version (sdk_full) goes with it, so the block below leaves it.
+    a17_host=$(getprop ro.build.version.sdk)
+    a17_guest=$(sed -n 's/^ro.build.version.sdk=//p' "$ROOTFS/system/build.prop" 2>/dev/null | tail -n 1)
+    # 0.5.51: also another Android 17 image whose set brings its Android 17 modules for One UI 8 (ColorOS 17 on the
+    # S22s: uprobestats_payload.img staged), as guest_prepare.sh's A17_ON_A16; OxygenOS 17 Pad on tablets unchanged.
+    if [ "$a17_host" = 36 ] && [ "$a17_guest" = 37 ] &&
+       { grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null || [ -f "$STAGE/uprobestats_payload.img" ]; }; then
+        for key in ro.build.version.sdk ro.build.version.sdk_full ro.build.version.release \
+                   ro.build.version.release_or_codename ro.build.version.release_or_preview_display ro.build.version.codename; do
+            g=$(sed -n "s/^$key=//p" "$ROOTFS/system/build.prop" 2>/dev/null | tail -n 1)
+            h=$(getprop "$key")
+            case "$g" in ""|*[!A-Za-z0-9._-]*) continue ;; esac
+            [ -n "$h" ] && [ "$g" != "$h" ] || continue
+            echo "$key=$h" >> "$OVR" && "$RP" -n "$key" "$g" 2>/dev/null &&
+                echo "guest_props: $key=$g for the session (experimental One UI 9.5 on One UI 8; One UI: $h)"
+        done
+        echo "guest_props: experimental One UI 9.5 on One UI 8 (SDK $a17_host): the guest's Android version is now $(getprop ro.build.version.sdk)"
+        # The camera is off in this session (guest_prepare.sh): the set's framework_patched.jar carries One UI
+        # 9.0's ICameraService codes, and One UI 8's cameraserver numbers its methods its own way, so a call from
+        # SystemUI's torch tile or any app's CameraManager would reach another method there. AOSP's
+        # config.disable_cameraservice (read by SystemServer, which then starts no CameraServiceProxy, and by
+        # CameraManager, which then never connects to media.camera; both read it in the One UI 9.5 image's
+        # services.jar and framework.jar) keeps the guest's Java camera stack away from it. Set for the session
+        # and removed on return. ONEOS_A17_CAMERA_SERVICE=1 leaves it unset (a manual start's test only).
+        # 0.5.39: not when guest_prepare.sh bound framework_patched_oneui8.jar (One UI 8's camera codes); 0.5.45: or
+        # framework_patched_oneui85.jar on One UI 8.5.
+        # Nothing OS 5 on One UI 8 (set nothing-a-a16, pull request #416 by ItsJustJoshDev, tested on the S22 S901E):
+        # the camera service is left as the set has it. ONEOS_NT_A17_CAMERA_OFF=1 turns the guest's camera off as above.
+        a17_nt=0
+        { [ -f "$ROOTFS/system_ext/framework/nt-telephony-common.jar" ] ||
+          [ -f "$ROOTFS/system/system_ext/framework/nt-telephony-common.jar" ]; } && a17_nt=1
+        if [ -f "$STAGE/a16_camera_on" ]; then
+            echo "guest_props: experimental One UI 9.5 on One UI 8: camera on (the phone's own camera codes, guest_prepare.sh)"
+        elif [ "$a17_nt" = 1 ] && [ "${ONEOS_NT_A17_CAMERA_OFF:-0}" != 1 ]; then
+            echo "guest_props: Nothing OS 5 on One UI 8: camera service left as the set has it (ONEOS_NT_A17_CAMERA_OFF=1 turns it off)"
+        elif [ "${ONEOS_A17_CAMERA_SERVICE:-0}" != 1 ]; then
+            key=config.disable_cameraservice
+            h=$(getprop "$key")
+            if [ "$h" != true ]; then
+                if getprop | grep -qF "[$key]: ["; then
+                    printf '%s=%s\n' "$key" "$h" >> "$OVR"
+                else
+                    printf '%s\n' "$key" >> "$ADDED"
+                fi &&
+                    "$RP" -n "$key" true 2>/dev/null
+            fi
+            [ "$(getprop "$key")" = true ] &&
+                echo "guest_props: $key=true for the session (experimental One UI 9.5 on One UI 8: camera off)" ||
+                echo "!!! guest_props: could not set $key; the guest's camera stack may still call One UI 8's cameraserver"
+        fi
+    fi
+    # oneui8test13: One UI 9.5's SurfaceFlinger takes the panel's base density from ro.sf.init.lcd_density
+    # alone ("ro.sf.init.lcd_density must be defined as a build property"), and without it falls back to 213:
+    # the S22 on One UI 8 (test11 3d35a984, e7d51e44: "init=1080x2340 213dpi", sw811dp, a tablet layout with
+    # tiny text) and the Z Fold7 (080a3fee). One UI 8 there sets no such prop. One UI's own base for the
+    # session: ro.sf.lcd_density, else the density of One UI's main display scaled to the panel's full width
+    # (its mBaseDisplayInfo, captured by the switch). Removed on return. ONEOS_GUEST_INIT_DENSITY=0 leaves it.
+    key=ro.sf.init.lcd_density
+    if grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null && [ -z "$(getprop "$key")" ] &&
+       [ "${ONEOS_GUEST_INIT_DENSITY:-1}" = 1 ]; then
+        idn=$(getprop ro.sf.lcd_density); ids="One UI's ro.sf.lcd_density"
+        case "$idn" in ''|*[!0-9]*)
+            idb=$(grep -m1 'mBaseDisplayInfo=DisplayInfo{' "$STAGE/display_host.txt" 2>/dev/null)
+            idd=$(printf '%s\n' "$idb" | sed -n 's/.* density \([0-9][0-9]*\)[ ,].*/\1/p' | head -n 1)
+            idw=$(printf '%s\n' "$idb" | sed -n 's/.* real \([0-9][0-9]*\) x [0-9]*.*/\1/p' | head -n 1)
+            idp=$(cut -d' ' -f1 "$STAGE/host_panel_size" 2>/dev/null)
+            case "$idd:$idw:$idp" in
+                *[!0-9:]*|:*|*::*|*:) idn="" ;;
+                *) idn=$(( (idd * idp + idw / 2) / idw )); ids="One UI's display density $idd at $idw of $idp px" ;;
+            esac ;;
+        esac
+        if [ -n "$idn" ] && [ "$idn" -ge 120 ] && [ "$idn" -le 800 ]; then
+            printf '%s\n' "$key" >> "$ADDED" && "$RP" -n "$key" "$idn" 2>/dev/null &&
+                echo "guest_props: $key=$idn for the session (One UI image; this phone sets none: $ids)"
+        else
+            echo "!!! guest_props: no $key on this phone and no base density read; One UI 9.5 will run at 213 dpi"
+        fi
+    fi
+    # Evolution X's About > Model card (0.5.57, owner A36: "show the Samsung device and maintainer as OneOS"): it
+    # shows ro.product.marketname (else the model number) and the maintainer/picture of ro.evolution.device, which
+    # was the Xiaomi the build came from (Redmi picture, "samsung | garnet", its maintainer). The phone's market name
+    # (oneos_devices.tsv, from SamDecryptor's catalog: the longest model prefix the phone's model starts with) and its
+    # own codename, for the session; the maintainer and picture are the UI activator's. ONEOS_GUEST_MODEL_CARD=0: off.
+    if [ "${ONEOS_GUEST_MODEL_CARD:-1}" = 1 ] &&
+       grep -qs '^ro.evolution.version=' "$ROOTFS/product/etc/build.prop" "$ROOTFS/system/product/etc/build.prop"; then
+        mn=$(getprop ro.product.model | tr 'A-Z' 'a-z' | sed 's/^sm-//; s/-//g')
+        dname=$(awk -F'\t' -v m="$mn" '$1 != "" && index(m, $1) == 1 && length($1) > l { l = length($1); r = $2 } END { print r }' \
+            "$STAGE/oneos_devices.tsv" 2>/dev/null | tr -cd 'A-Za-z0-9 +/().-')
+        for kv in "ro.product.marketname=$dname" "ro.evolution.device=$(getprop ro.product.device | tr -cd 'A-Za-z0-9_-')"; do
+            key=${kv%%=*}; val=${kv#*=}
+            [ -n "$val" ] || continue
+            h=$(getprop "$key")
+            [ "$h" != "$val" ] || continue
+            if [ -n "$h" ] && ! grep -qxF "$key" "$ADDED" 2>/dev/null; then
+                echo "$key=$h" >> "$OVR"
+            elif [ -z "$h" ] && ! grep -qxF "$key" "$ADDED" 2>/dev/null; then
+                echo "$key" >> "$ADDED"
+            fi
+            "$RP" -n "$key" "$val" 2>/dev/null
+        done
+        echo "guest_props: Evolution X Model card: ${dname:-no market name for $mn}, codename $(getprop ro.evolution.device)"
     fi
     # The platform's minor SDK version (Build.VERSION.SDK_INT_FULL, read from
     # ro.build.version.sdk_full). One UI 8.5 says 36.1 (A07/A15/A17 probes,
@@ -1322,6 +2217,87 @@ add)
                     echo "guest_props: $key=$g for the session (One UI: $h; the guest framework has no $h APIs)"
             fi ;;
     esac
+    oneui_image_model="${ONEOS_ONEUI_IMAGE_MODEL:-1}"
+    oneui_version_props="ro.build.version.oneui ro.build.version.sem ro.build.version.sem_platform_int"
+    # One UI 9.5 on a One UI 8 phone (S22 oneui8test7 b58434c4, A35 oneui8test3 6435d4fd): SystemUI's
+    # QpRune.QUICK_PANEL_COMPOSE is Build.VERSION.SEM_PLATFORM_INT > 170000, read from ro.build.version.sep
+    # (One UI 8: 170000). Off, Dependency left out SecQSPanelComposeAdapter while SecShadeControllerImpl
+    # still asks for it: "Unsupported dependency class ...SecQSPanelComposeAdapter", SystemUI died at every
+    # start (no navigation bar, setup stuck at the fingerprint page). The image's sep (180500) for the
+    # session when the phone's is below One UI 9's 180000; One UI 9 phones keep theirs.
+    hsep=$(getprop ro.build.version.sep)
+    case "$hsep" in
+        ""|*[!0-9]*) ;;
+        *) [ "$hsep" -lt 180000 ] && oneui_version_props="$oneui_version_props ro.build.version.sep" ;;
+    esac
+    if { case "${ONEOS_PROFILE:-}" in f8|f8u) true ;; *) false ;; esac && [ "${ONEOS_GUEST_FORM:-}" = fold ] ||
+         case "${ONEOS_PROFILE:-}" in tab-*) true ;; *) false ;; esac; } &&
+       grep -qxE 'ro.build.PDA=S948BXXU6ZZK[NU]' "$ROOTFS/system/build.prop" 2>/dev/null; then
+        # Build.VERSION.SEM_PLATFORM_INT and One UI Home read sep, not sem.
+        # Use the guest's platform level with the device's own hardware identity
+        # (prevents phone-only HoneyBoard / layout scaling on Fold8 and Tab S9 FE).
+        oneui_version_props="$oneui_version_props ro.build.version.sep"
+        oneui_image_model=0
+        # 0.5.48 (owner): One UI 9.5 on every Galaxy Tab keeps the tablet's own model like the Tab S9 FE.
+        if case "${ONEOS_PROFILE:-}" in tab-*) true ;; *) false ;; esac; then echo "guest_props: keeping the Galaxy Tab's model (${ONEOS_PROFILE}) for One UI 9.5"
+        else echo "guest_props: keeping Fold8 model for One UI 9.5"; fi
+    fi
+    # 0.5.57: One UI 9.5's Status Bar Headline (the Dynamic Island pill) on every One UI 9.5 session, not only the
+    # Fold8 and the Galaxy Tabs: SystemUIAppComponentFactoryBase turns it on with persist.debug.sysui.headline (or an AI
+    # version of 20271 and up); beta 2 says 20263. Josh's switch (ONEOS_ONEUI_HEADLINE=0 leaves it off) is the only one.
+    if grep -qxE 'ro.build.PDA=S948BXXU6ZZK[NU]' "$ROOTFS/system/build.prop" 2>/dev/null; then
+        # SystemUI reads this debug override when its application starts.
+        # Use the session property journal so the host value returns with One UI.
+        if [ "${ONEOS_ONEUI_HEADLINE:-1}" = 1 ]; then
+            key=persist.debug.sysui.headline
+            h=$(getprop "$key")
+            if [ "$h" != 1 ]; then
+                if getprop | grep -qF "[$key]: ["; then
+                    printf '%s=%s\n' "$key" "$h" >> "$OVR"
+                else
+                    printf '%s\n' "$key" >> "$ADDED"
+                fi &&
+                    "$RP" -n "$key" 1 2>/dev/null
+            fi
+            if [ "$(getprop "$key")" = 1 ]; then
+                echo "guest_props: $key=1 for the One UI 9.5 session"
+            else
+                echo "guest_props: could not enable One UI 9.5 Status Bar Headline"
+            fi
+        fi
+    fi
+    # One UI's own version from a One UI image (0.5.22, One UI 9.5 on One UI 9.0 phones): the guest
+    # framework is the image's, so Settings, Samsung's apps and feature checks read its version,
+    # not the phone's (A36 run 9 showed One UI 9.0 everywhere). The model and device stay One UI's.
+    if grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null; then
+        for key in $oneui_version_props; do
+            g=$(sed -n "s/^$key=//p" "$ROOTFS/system/build.prop" 2>/dev/null | tail -n 1)
+            h=$(getprop "$key")
+            case "$g" in ""|*[!0-9]*) continue ;; esac
+            [ -n "$h" ] && [ "$g" != "$h" ] || continue
+            echo "$key=$h" >> "$OVR" && "$RP" -n "$key" "$g" 2>/dev/null &&
+                echo "guest_props: $key=$g for the session (One UI image; the phone's One UI: $h)"
+        done
+    fi
+    # The image's model for a One UI image (0.5.22, owner: "modify the OS info as S26 itself. No need
+    # for A366b"): every ro.product.*.model and ro.boot.em.model the phone sets becomes the image's
+    # (One UI 9.5 S948BXXU6ZZKN: SM-S948B), so Galaxy Store offers the image's apps (Live Effect was
+    # "not compatible" for the A36). Device and product names, the SoC and the carrier/CSC props stay
+    # the phone's: Samsung picks carrier settings and hardware resources by those. Back at the return.
+    # ONEOS_ONEUI_IMAGE_MODEL=0 also keeps the phone's model on other profiles.
+    if [ "$oneui_image_model" = 1 ] && grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null; then
+        g=$(sed -n 's/^ro.product.system.model=//p' "$ROOTFS/system/build.prop" 2>/dev/null | tail -n 1)
+        case "$g" in SM-[A-Z0-9]*) ;; *) g="" ;; esac
+        if [ -n "$g" ]; then
+            n=0; phone=$(getprop ro.product.vendor.model)
+            for key in $(getprop | sed -n 's/^\[\(ro\.product\.[a-z_]*\.\{0,1\}model\)\]: .*/\1/p') ro.boot.em.model; do
+                h=$(getprop "$key")
+                [ -n "$h" ] && [ "$h" != "$g" ] || continue
+                echo "$key=$h" >> "$OVR" && "$RP" -n "$key" "$g" 2>/dev/null && n=$((n + 1))
+            done
+            echo "guest_props: model $g for the session in $n props (One UI image; the phone's: $phone)"
+        fi
+    fi
     # No isolated compilation from the guest. SystemServer starts
     # IsolatedCompilationService when ro.config.isolated_compilation_enabled is
     # true (One UI: true); it schedules compiles in the HOST's composd (One UI's
@@ -1337,6 +2313,8 @@ add)
 remove)
     # Host values add overrode for the session (blur, sound names, audio HAL
     # extension, isolated compilation).
+    # The guest's FRP node (add): its loop is detached with the stage's others by return_to_oneui.sh.
+    rm -f /dev/block/oneos_frp 2>/dev/null
     if [ -f "$OVR" ]; then
         while IFS= read -r line; do
             "$RP" -n "${line%%=*}" "${line#*=}" 2>/dev/null && echo "guest_props: restored host ${line%%=*}=${line#*=}"

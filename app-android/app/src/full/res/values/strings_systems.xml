@@ -8,12 +8,12 @@
     <string name="systems_title">Choose a system</string>
     <string name="systems_subtitle">Made for your %1$s. One UI stays as it is.</string>
     <string name="systems_subtitle_unknown">One UI stays as it is.</string>
-    <string name="systems_reading">Reading this tablet…</string>
-    <string name="systems_none_title">No system for this tablet yet</string>
-    <string name="systems_none_line">This version of OneOS has none for this phone. Tablet details, in Settings › For the OneOS team, shows why.</string>
+    <string name="systems_reading">Reading this phone…</string>
+    <string name="systems_none_title">No system for this phone yet</string>
+    <string name="systems_none_line">This version of OneOS has none for this phone. Phone details, in Settings › For the OneOS team, shows why.</string>
     <string name="systems_chip_android">Android %1$s</string>
-    <string name="systems_chip_tested">Tested on this tablet</string>
-    <string name="systems_chip_untested">Not tested on this tablet yet</string>
+    <string name="systems_chip_tested">Tested on this phone</string>
+    <string name="systems_chip_untested">Not tested on this phone yet</string>
     <string name="systems_chip_google">Google apps</string>
     <string name="systems_chip_download">%1$s download</string>
     <string name="systems_badge_set_up">Set up</string>
@@ -21,7 +21,6 @@
     <string name="systems_badge_setting_up">Setting up</string>
     <string name="systems_use">Use this one</string>
     <string name="systems_download">Download</string>
-    <string name="systems_download_drive">Download from Google Drive</string>
     <string name="systems_have_file">I have the file</string>
     <string name="systems_set_up">Set up %1$s</string>
     <string name="systems_show_progress">Show progress</string>
@@ -30,7 +29,7 @@
     <string name="systems_size_unknown_line">Your files app didn\'t say how big it is. Check it in Use a downloaded file; it takes a minute or two.</string>
     <string name="systems_open_file_page">Check the file</string>
     <string name="systems_more_title">Use a downloaded file</string>
-    <string name="systems_more_summary">Check a file, or use a system already on this tablet</string>
+    <string name="systems_more_summary">Check a file, or use a system already on this phone</string>
     <string name="systems_close">Close</string>
 
     <!-- Setting up -->
@@ -47,16 +46,16 @@
     <string name="setup_ring_failed">Didn\'t finish</string>
 
     <string name="setup_step_check">Check the download</string>
-    <string name="setup_step_check_pending">Makes sure it\'s the right file for this tablet</string>
-    <string name="setup_step_check_done">It\'s the right file for this tablet</string>
-    <string name="setup_step_check_phone">Check this tablet</string>
+    <string name="setup_step_check_pending">Makes sure it\'s the right file for this phone</string>
+    <string name="setup_step_check_done">It\'s the right file for this phone</string>
+    <string name="setup_step_check_phone">Check this phone</string>
     <string name="setup_step_check_phone_pending">Makes sure everything is in place</string>
     <string name="setup_step_check_phone_done">Everything is in place</string>
     <string name="setup_step_install">Install %1$s</string>
     <string name="setup_step_install_generic">Install the system</string>
-    <string name="setup_step_install_pending">Copies it to this tablet</string>
+    <string name="setup_step_install_pending">Copies it to this phone</string>
     <string name="setup_step_install_done">Installed</string>
-    <string name="setup_step_finish">Finish</string>
+    <string name="setup_step_finish">Finishing up</string>
     <string name="setup_step_finish_pending">A last check, then it\'s ready</string>
     <string name="setup_step_finish_done">Ready</string>
     <string name="setup_step_bytes">%1$s of %2$s</string>
@@ -70,7 +69,7 @@
     <string name="setup_state_stopped">stopped</string>
     <string name="setup_state_failed">didn\'t finish</string>
 
-    <string name="setup_keep_open">Keep OneOS open and your tablet plugged in.</string>
+    <string name="setup_keep_open">Keep OneOS open and your phone plugged in.</string>
     <string name="setup_stop">Stop</string>
     <string name="setup_stopping">Stopping…</string>
     <string name="setup_done_title">%1$s is ready</string>
@@ -94,4 +93,9 @@
     <string name="setup_details_moved">Kept as old copies</string>
     <string name="setup_expanded">Expanded</string>
     <string name="setup_collapsed">Collapsed</string>
+    <string name="systems_mirror_title">Download %1$s from</string>
+    <string name="systems_pick_on_phone">Already downloaded? Pick the file on this phone</string>
+    <string name="systems_mirror_sourceforge">SourceForge: the nearest mirror, resumable</string>
+    <string name="systems_mirror_drive">Google Drive: the OneOS folder (often faster)</string>
+    <string name="systems_mirror_gofile">gofile: the OneOS folder</string>
 </resources>

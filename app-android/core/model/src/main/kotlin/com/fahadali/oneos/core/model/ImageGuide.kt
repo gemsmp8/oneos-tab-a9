@@ -12,8 +12,8 @@ object ImageGuide {
     fun markdown(images: List<ImageRef> = Images.ALL, profiles: List<PhoneProfile> = Profiles.BUILT_IN): String {
         val out = StringBuilder()
         out.append("# Which system image to download\n\n")
-        out.append("Generated from the app's tablet list (`ImageGuide`); `ImageGuideTest` keeps it in step. ")
-        out.append("Download only the `.gz` of a system your tablet is listed under, then pick it in OneOS. ")
+        out.append("Generated from the app's phone list (`ImageGuide`); `ImageGuideTest` keeps it in step. ")
+        out.append("Download only the `.gz` of a system your phone is listed under, then pick it in OneOS. ")
         out.append("OneOS checks the file's SHA-256 before it uses it.\n\n")
         out.append("Downloads: each system's own link below (the SourceForge mirror, resumable); all of them are also in ")
             .append("the Google Drive folder ").append(Images.SHARED_FOLDER_URL).append("\n")
@@ -25,10 +25,10 @@ object ImageGuide {
             out.append("- SHA-256: `").append(image.gzSha256).append("`\n")
             out.append("- Download: ").append(image.mirrorUrl).append("\n")
             if (phones.isEmpty()) {
-                out.append("- Tablets: none in this build\n")
+                out.append("- Phones: none in this build\n")
                 continue
             }
-            out.append("- Tablets:\n")
+            out.append("- Phones:\n")
             for ((p, c) in phones) {
                 out.append("  - ").append(p.label).append(" (").append(p.modelPrefix).append(", ").append(p.socModel).append(")")
                 if (!c.tested) out.append(", not tested yet")
