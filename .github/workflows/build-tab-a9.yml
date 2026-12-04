@@ -67,7 +67,7 @@ jobs:
         run: chmod +x app-android/gradlew
 
       - name: Build current guest manager from source
-        run: ./scripts/build-guest-manager.sh release
+        run: ./scripts/build-guest-manager.sh --debug
 
       - name: Run upstream model and root tests
         id: tests
