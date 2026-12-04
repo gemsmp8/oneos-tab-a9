@@ -367,19 +367,57 @@ class StageScriptTest {
         File(gone, "return_keys/boot").writeText("11111111-2222-3333-4444-555555555555\n")
         // A link inside points at the active stage: deleting must not follow it.
         java.nio.file.Files.createSymbolicLink(File(gone, "data/stage_link").toPath(), fr.stage.toPath())
-        val stageBefore = FakeRoot.exec(listOf("find", fr.stage.path, "-printf", "%P %y %s\\n")).lines().sorted()
+        val stageBefore = FakeRoot.exec(listOf("find", fr.stage.path, "-printf", "%P %y %s\n")).lines().sorted()
         val r = fr.run(RootScript.Verb.PURGE, gone.name)
         ok(r)
         assertTrue(r.toString(), r.reply.results.any { it.startsWith("purged ${gone.name} ") })
         assertFalse(gone.exists())
         assertTrue(File(keep, "data/system/packages.xml").isFile)
-        assertEquals(stageBefore, FakeRoot.exec(listOf("find", fr.stage.path, "-printf", "%P %y %s\\n")).lines().sorted())
+        assertEquals(stageBefore, FakeRoot.exec(listOf("find", fr.stage.path, "-printf", "%P %y %s\n")).lines().sorted())
         // No trash left behind; a trash folder from an interrupted purge can be finished.
         val tmp = File(fr.root, "data/local/tmp")
         assertTrue(tmp.list()!!.none { it.startsWith("oneos.trash-") })
         val trash = File(tmp, "oneos.trash-1792000200").apply { File(this, "x").mkdirs() }
         ok(fr.run(RootScript.Verb.PURGE, trash.name))
         assertFalse(trash.exists())
+    }
+
+    /** Tab A9 (0.5.60 regression): the app's BAR hardware profile emits tablet guest settings and root independently agrees. */
+    @Test
+    fun tabA9TabletSessionFormMatchesRootAndRejectsPhoneForm() = eachShell { fr ->
+        fr.props["ro.product.model"] = "SM-X110"
+        fr.props["ro.product.device"] = "gta9wifi"
+        fr.props["ro.soc.model"] = "MT8781V/NA"
+        fr.writeProps()
+        val profile = Profiles.TAB_A9WIFI
+        assertEquals(com.fahadali.oneos.core.model.FormFactor.BAR, profile.form)
+        val s = Stager(fr, profile)
+        s.ok(s.begin())
+        val generated = SessionEnv.generate(profile)
+        assertTrue(generated.contains("ONEOS_GUEST_FORM=tablet\n"))
+        s.ok(s.env(generated))
+        assertEquals(generated, File(fr.stage, "session.env").readText())
+
+        // The root script must continue to reject the exact mismatch reported by the device.
+        val phone = generated.replace("ONEOS_GUEST_FORM=tablet", "ONEOS_GUEST_FORM=phone")
+        refused(s.env(phone), "session.env ONEOS_GUEST_FORM=phone (profile tab-a9wifi: tablet)")
+        assertEquals("a refusal must preserve the valid settings", generated, File(fr.stage, "session.env").readText())
+    }
+
+    /** A failed first setup can be removed even though it has no completed system marker. */
+    @Test
+    fun removeClearsAnIncompleteUnmarkedSetupAndLeavesNeighborFiles() = eachShell { fr ->
+        val s = Stager(fr)
+        ok(s.begin())
+        File(fr.stage, "incoming/session.env.part").apply {
+            parentFile.mkdirs()
+            writeText("partial session settings\n")
+        }
+        val unrelated = File(fr.root, "data/local/tmp/user-notes.txt").apply { writeText("keep\n") }
+
+        s.ok(fr.run(RootScript.Verb.REMOVE))
+        assertFalse("the incomplete OneOS stage should be removed", fr.stage.exists())
+        assertEquals("keep\n", unrelated.readText())
     }
 
     /** 0.4.25: remove deletes the stage, every copy, the log capture and the helper files, and nothing else. */
@@ -516,7 +554,7 @@ class StageScriptTest {
     }
 
     private fun stageFiles(fr: FakeRoot) =
-        FakeRoot.exec(listOf("find", fr.stage.path, "-printf", "%P %y\\n")).lines().filter { it.isNotBlank() && !it.startsWith(" ") }.sorted()
+        FakeRoot.exec(listOf("find", fr.stage.path, "-printf", "%P %y\n")).lines().filter { it.isNotBlank() && !it.startsWith(" ") }.sorted()
 
     /** 0.5.09: remove-system deletes the system set up now and leaves a stage with only the root script. */
     @Test

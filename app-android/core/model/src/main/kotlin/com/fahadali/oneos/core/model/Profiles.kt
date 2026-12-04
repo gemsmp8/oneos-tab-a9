@@ -43,6 +43,12 @@ data class PhoneProfile(
     val disabledReason: String? = null,
     /** Extra switch-time warnings for this phone (no tick needed). */
     val notes: List<Finding> = emptyList(),
+    /**
+     * The guest's UI form can differ from the physical chassis category:
+     * slab tablets remain BAR devices for the hardware profile, while their
+     * guests need tablet framework/layout behavior (session.env).
+     */
+    val guestTabletForm: Boolean = false,
 ) {
     fun matches(model: String, device: String, soc: String): Boolean =
         model.trim().uppercase(Locale.ROOT).startsWith(modelPrefix) &&
@@ -786,6 +792,7 @@ object Profiles {
         form = FormFactor.BAR,
         choices = listOf(OXYGEN16_CHOICE),
         notes = listOf(MEDIATEK, olderVendor("31", "6.12.23")),
+        guestTabletForm = true,
     )
 
     /**

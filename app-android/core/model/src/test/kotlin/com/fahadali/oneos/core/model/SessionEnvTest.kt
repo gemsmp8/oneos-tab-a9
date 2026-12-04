@@ -91,13 +91,25 @@ class SessionEnvTest {
     @Test
     fun galaxyTabsGetTheTabletForm() {
         // 0.5.44: ColorOS for tablets needs oplus.hardware.type.tablet (guest_prepare.sh, form tablet).
-        for (p in Profiles.TABLETS) {
+        for (p in Profiles.TABLETS + Profiles.TAB_A9WIFI) {
             val v = SessionEnv.values(p)
             assertEquals(p.id, "tablet", v["ONEOS_GUEST_FORM"])
             assertEquals(SessionEnv.TABLET_FORM, v.filterKeys { it in SessionEnv.TABLET_FORM })
             assertEquals(emptyList<String>(), SessionEnv.validate(SessionEnv.generate(p)))
         }
         assertEquals("phone", SessionEnv.values(Profiles.S_8750)["ONEOS_GUEST_FORM"])
+    }
+
+    @Test
+    fun tabA9TabletSettingsPassAppValidationAndRejectPhoneForm() {
+        val generated = SessionEnv.generate(Profiles.TAB_A9WIFI)
+        assertEquals(FormFactor.BAR, Profiles.TAB_A9WIFI.form)
+        assertEquals("tablet", SessionEnv.values(Profiles.TAB_A9WIFI)["ONEOS_GUEST_FORM"])
+        assertEquals(emptyList<String>(), SessionEnv.validate(generated))
+        assertTrue(
+            SessionEnv.validate(generated.replace("ONEOS_GUEST_FORM=tablet", "ONEOS_GUEST_FORM=phone"))
+                .any { it.contains("ONEOS_GUEST_FORM=phone does not match profile tab-a9wifi (tablet)") },
+        )
     }
 
     @Test
@@ -126,7 +138,7 @@ class SessionEnvTest {
         assertFalse(allowed.getValue("ONEOS_LOGCAT").matches("0"))
         // 0.5.44: tablet is allowed for the Galaxy Tabs only (oneos_root.sh env_value checks the exact value per
         // profile; a tablet form on the Find N6 fold put OPPO's pad grid off screen, run 29).
-        assertTrue(Profiles.STABLE.filter { it !in Profiles.TABLETS }.none { SessionEnv.values(it)["ONEOS_GUEST_FORM"] == "tablet" })
+        assertTrue(Profiles.STABLE.filter { it !in Profiles.TABLETS && !it.guestTabletForm }.none { SessionEnv.values(it)["ONEOS_GUEST_FORM"] == "tablet" })
         assertFalse(allowed.getValue("ONEOS_SPLASH_COMPONENT").matches("com.wewaffles.onelineage/.SplashActivity"))
         assertTrue(SessionEnv.FORBIDDEN.keys.none { it in allowed })
     }
