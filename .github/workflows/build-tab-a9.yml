@@ -68,9 +68,23 @@ jobs:
 
       - name: Run existing model and root tests
         id: tests
-        continue-on-error: true
         working-directory: app-android
         run: ./gradlew :core:model:test :core:root:test --no-daemon --continue --stacktrace
+
+      - name: Print generated documentation and root test failure
+        if: always()
+        shell: bash
+        run: |
+          for file in \\
+            app-android/core/model/build/devices.json \\
+            app-android/core/model/build/download-images.md \\
+            app-android/core/root/build/test-results/testDebugUnitTest/TEST-com.fahadali.oneos.core.root.StageScriptTest.xml; do
+            if [ -f "$file" ]; then
+              echo "::group::$file"
+              cat "$file"
+              echo "::endgroup::"
+            fi
+          done
 
       - name: Build full debug APK
         working-directory: app-android
