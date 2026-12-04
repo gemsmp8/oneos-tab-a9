@@ -75,10 +75,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          for file in \\
-            app-android/core/model/build/devices.json \\
-            app-android/core/model/build/download-images.md \\
-            app-android/core/root/build/test-results/testDebugUnitTest/TEST-com.fahadali.oneos.core.root.StageScriptTest.xml; do
+          for file in app-android/core/model/build/devices.json app-android/core/model/build/download-images.md app-android/core/root/build/test-results/testDebugUnitTest/TEST-com.fahadali.oneos.core.root.StageScriptTest.xml; do
             if [ -f "$file" ]; then
               echo "::group::$file"
               cat "$file"
