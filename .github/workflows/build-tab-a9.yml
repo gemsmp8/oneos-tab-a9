@@ -86,7 +86,7 @@ jobs:
             fi
           done
 
-      - name: Build full debug APK
+      - name: Build complete 0.5.60 APK with One UI Beta 2 compatibility
         working-directory: app-android
         run: ./gradlew :app:assembleFullDebug -Poneos.a17OnA16=true --no-daemon --stacktrace
 
