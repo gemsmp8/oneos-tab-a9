@@ -831,10 +831,10 @@ idle_or_refuse() {
     if session_starting "${1:-}"; then refuse "a session is starting or running: return to One UI first"; fi
     mountinfo_ok
     m=$(mounted_under "$STAGE" | head -n 3 | tr '\n' ' ')
-    [ -z "$m" ] || refuse "mounted in the stage: $m- restart the phone first"
+    [ -z "$m" ] || refuse "mounted in the stage: $m- restart the tablet first"
     b=$(bridged | head -n 3 | tr '\n' ' ')
-    [ -z "$b" ] || refuse "still bridged from a session: $b- restart the phone first"
-    if raw_attached; then refuse "system.raw is attached to a loop device - restart the phone first"; fi
+    [ -z "$b" ] || refuse "still bridged from a session: $b- restart the tablet first"
+    if raw_attached; then refuse "system.raw is attached to a loop device - restart the tablet first"; fi
 }
 boot_id() { cat "$PROC/sys/kernel/random/boot_id" 2>/dev/null; }
 
@@ -1531,12 +1531,12 @@ old_checks() { # <path>
         refuse "${d#$T} is not a root-owned folder"
     [ "$d" != "$STAGE" ] || refuse "that is the active stage"
     m=$(mounted_anywhere "$d" | head -n 3 | tr '\n' ' ')
-    [ -z "$m" ] || refuse "something is mounted in ${d#$T}: $m- restart the phone first"
+    [ -z "$m" ] || refuse "something is mounted in ${d#$T}: $m- restart the tablet first"
     l=$(backed_by_files_in "$d" | tr '\n' ' ')
-    [ -z "$l" ] || refuse "a loop device uses a file in ${d#$T}: $l- restart the phone first"
+    [ -z "$l" ] || refuse "a loop device uses a file in ${d#$T}: $l- restart the tablet first"
     b=$(bridged | head -n 3 | tr '\n' ' ')
-    [ -z "$b" ] || refuse "still bridged from a session: $b- restart the phone first"
-    if session_this_boot "$d"; then refuse "${d#$T} had a session in this boot - restart the phone first"; fi
+    [ -z "$b" ] || refuse "still bridged from a session: $b- restart the tablet first"
+    if session_this_boot "$d"; then refuse "${d#$T} had a session in this boot - restart the tablet first"; fi
 }
 do_old_list() {
     [ $# -eq 0 ] || usage "old-list"
@@ -1625,7 +1625,7 @@ do_remove() {
     mountinfo_ok
     restore_checks "$STAGE"
     b=$(bridged | head -n 3 | tr '\n' ' ')
-    [ -z "$b" ] || refuse "still bridged from a session: $b- restart the phone first"
+    [ -z "$b" ] || refuse "still bridged from a session: $b- restart the tablet first"
     copies=""
     for d in "$OLD_PARENT"/oneos.old-* "$OLD_PARENT"/oneos.trash-* "$OLD_PARENT"/lineage_stage.old-* "$OLD_PARENT"/lineage_stage.trash-*; do
         [ -d "$d" ] && [ ! -L "$d" ] || continue
@@ -1638,7 +1638,7 @@ do_remove() {
         [ -d "$LOGS" ] && [ ! -L "$LOGS" ] && [ "$(stat -c %u "$LOGS" 2>/dev/null)" = "$ROOT_UID" ] ||
             refuse "${LOGS#$T} is not a root-owned folder"
         m=$(mounted_anywhere "$LOGS" | head -n 3 | tr '\n' ' ')
-        [ -z "$m" ] || refuse "something is mounted in ${LOGS#$T}: $m- restart the phone first"
+        [ -z "$m" ] || refuse "something is mounted in ${LOGS#$T}: $m- restart the tablet first"
     fi
     kb=$(du -sk "$STAGE" 2>/dev/null | cut -f1)
     is_dec "$kb" || kb=0
@@ -1672,7 +1672,7 @@ restore_checks() { # <path>
     m=$(mounted_anywhere "$d" | head -n 3 | tr '\n' ' ')
     [ -z "$m" ] || refuse "something is mounted in ${d#$T}: $m- return to One UI, or restart the phone"
     l=$(backed_by_files_in "$d" | tr '\n' ' ')
-    [ -z "$l" ] || refuse "a loop device uses a file in ${d#$T}: $l- restart the phone first"
+    [ -z "$l" ] || refuse "a loop device uses a file in ${d#$T}: $l- restart the tablet first"
     [ ! -f "$d/persist_session.active" ] || refuse "${d#$T} holds a session that never returned: restore One UI's settings first (Last session)"
     if [ -f "$d/guest_props.boot" ] && [ "$(cat "$d/guest_props.boot" 2>/dev/null)" = "$(boot_id)" ]; then
         refuse "${d#$T} has a session running"
@@ -1689,7 +1689,7 @@ do_restore() {
     [ -d "$RFROM/bin" ] && [ ! -L "$RFROM/bin" ] || refuse "$1 has no bin folder: not a whole stage"
     mine "$RFROM" && mine "$RFROM/bin" || refuse "$1 or its bin folder is not root's alone (writable by others)"
     b=$(bridged | head -n 3 | tr '\n' ' ')
-    [ -z "$b" ] || refuse "still bridged from a session: $b- restart the phone first"
+    [ -z "$b" ] || refuse "still bridged from a session: $b- restart the tablet first"
     restore_checks "$RFROM"
     restore_checks "$STAGE"
     OLD="$STAGE.old-$(date +%s)"
@@ -1764,7 +1764,7 @@ migrate_legacy() { # <stage|copies>
     why=$(legacy_busy "$LEGACY")
     [ -n "$why" ] || [ "$(stat -c %u "$LEGACY" 2>/dev/null)" = "$ROOT_UID" ] || why="it is not root's folder"
     if [ -n "$why" ]; then
-        [ "$1" = copies ] || refuse "the stage is still at ${LEGACY#$T}, its path up to OneOS 0.3.6, and cannot be renamed to ${STAGE#$T} now ($why) - restart the phone first"
+        [ "$1" = copies ] || refuse "the stage is still at ${LEGACY#$T}, its path up to OneOS 0.3.6, and cannot be renamed to ${STAGE#$T} now ($why) - restart the tablet first"
         say "@@INFO the stage stays at ${LEGACY#$T} for now: $why"
         STAGE="$LEGACY"
         return 0
