@@ -74,7 +74,7 @@ class ExperimentalA17OnA16Test {
                 // 0.5.41: a Galaxy Tab keeps its one tablet system.
                 assertSame(stable.id, stable, test)
             } else {
-                assertEquals(stable.id, stable.choices + ImageChoice(Images.ID_ONEUI95, PackageSets.ID_ONEUI95_A16, tested = true), test.choices)
+                assertEquals(stable.id, stable.choices + ImageChoice(Images.ID_ONEUI95, PackageSets.ID_ONEUI95_A16, tested = stable.id != Profiles.ID_TAB_A9WIFI), test.choices)
             }
         }
         assertTrue(tester.filter { it.enabled && it.id !in Profiles.TABLETS.map { t -> t.id } }.all { it.choice(Images.ID_ONEUI95) != null })

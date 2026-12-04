@@ -35,8 +35,16 @@ class ProfilesTest {
             Experimental.a17OnA16Pair(
                 Experimental.A16_HOST_SDK,
                 Images.byId(Images.ID_ONEUI95),
+                on = false,
+                setId = PackageSets.ID_ONEUI95_A16,
+            ),
+        )
+        assertFalse(
+            Experimental.a17OnA16Pair(
+                Experimental.A17_IMAGE_SDK,
+                Images.byId(Images.ID_ONEUI95),
                 on = true,
-                setId = PackageSets.ID_ONEUI95,
+                setId = PackageSets.ID_ONEUI95_A16,
             ),
         )
         assertEquals(tab, Profiles.withOneUi95OnA16(listOf(tab), hostSdk = Experimental.A17_IMAGE_SDK).single())
@@ -376,7 +384,7 @@ class ProfilesTest {
                 Profiles.F8U, Profiles.S_ULTRA_8850, Profiles.S_ULTRA_8750, Profiles.S_8750, Profiles.FOLD7, Profiles.S_PLUS_8750, Profiles.FOLD8,
                 Profiles.S_8850, Profiles.S_8850_JP, Profiles.S_ULTRA_8650, Profiles.S_8650, Profiles.S_8550, Profiles.S_PLUS_8550, Profiles.S_PLUS_8850,
                 Profiles.S_PLUS_9965, Profiles.FLIP7, Profiles.A56, Profiles.A57, Profiles.FLIP5,
-                Profiles.FOLD6, Profiles.A07, Profiles.FLIP8, Profiles.A36, Profiles.FOLD5, Profiles.FOLD4,
+                Profiles.FOLD6, Profiles.A07, Profiles.TAB_A9WIFI, Profiles.FLIP8, Profiles.A36, Profiles.FOLD5, Profiles.FOLD4,
                 Profiles.S_ULTRA_8550, Profiles.FLIP6, Profiles.S_9945, Profiles.S_EDGE_8750, Profiles.S_FE_9945,
                 Profiles.A26, Profiles.A17, Profiles.A16, Profiles.S_9965, Profiles.A16_4G, Profiles.A16_S166, Profiles.A35, Profiles.A54, Profiles.A27, Profiles.A17_5G, Profiles.FLIP7_FE,
                 Profiles.A06, Profiles.A07_5G, Profiles.A15, Profiles.A24, Profiles.A25, Profiles.A33, Profiles.A34, Profiles.A53, Profiles.E55,
