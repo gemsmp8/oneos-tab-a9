@@ -71,7 +71,7 @@ jobs:
         working-directory: app-android
         run: ./gradlew :core:model:test :core:root:test --no-daemon --continue --stacktrace
 
-      - name: Print generated documentation and root test failure
+      - name: Print generated documentation and root test failure details
         if: always()
         shell: bash
         run: |
