@@ -22,7 +22,17 @@ jobs:
         with:
           ref: port/oneui95-sm-x110
       - name: Install Android NDK
-        uses: android-actions/setup-android@v3
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "${SDKMANAGER}" ]]; then
+            SDKMANAGER="$(find "${SDK_DIR}/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          fi
+          test -x "${SDKMANAGER}"
+          yes | "${SDKMANAGER}" --licenses >/dev/null || test ${PIPESTATUS[1]} -eq 0
+          "${SDKMANAGER}" "ndk;27.2.12479018"
       - name: Build read-only ARM64 map metadata helper
         shell: bash
         run: |
