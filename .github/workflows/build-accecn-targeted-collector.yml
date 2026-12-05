@@ -26,11 +26,15 @@ jobs:
         run: |
           set -euo pipefail
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
-          if [[ ! -x "${SDKMANAGER}" ]]; then
-            SDKMANAGER="$(find "${SDK_DIR}/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          SDKMANAGER=""
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          elif [[ -x "${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "${SDK_DIR}/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
           fi
-          test -x "${SDKMANAGER}"
+          if [[ -z "${SDKMANAGER}" ]]; then echo "::error::sdkmanager not found"; exit 1; fi
           yes | "${SDKMANAGER}" --licenses >/dev/null || test ${PIPESTATUS[1]} -eq 0
           "${SDKMANAGER}" "ndk;27.2.12479018"
       - name: Build read-only ARM64 map metadata helper
