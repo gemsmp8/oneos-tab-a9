@@ -1,7 +1,7 @@
 package com.fahadali.oneos.core.model
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
 
 class SetupPrimaryActionPolicyTest {
     @Test
