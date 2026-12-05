@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - port/oneui95-sm-x110
+    paths-ignore:
+      - scripts/collect-oneui95-accecn.py
+      - scripts/collect-oneui95-accecn-targeted.py
+      - switcher/native/oneos_bpf_map_info.c
+      - .github/workflows/build-accecn-targeted-collector.yml
+      - .github/workflows/build-tab-a9.yml
   workflow_dispatch:
 
 permissions:

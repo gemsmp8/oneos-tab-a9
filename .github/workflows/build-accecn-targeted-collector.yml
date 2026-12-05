@@ -1,0 +1,74 @@
+name: Build targeted ACCECN collector
+
+on:
+  push:
+    branches:
+      - port/oneui95-sm-x110
+    paths:
+      - scripts/collect-oneui95-accecn-targeted.py
+      - switcher/native/oneos_bpf_map_info.c
+      - .github/workflows/build-accecn-targeted-collector.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-read-only-arm64-helper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: port/oneui95-sm-x110
+      - name: Install Android NDK
+        uses: android-actions/setup-android@v3
+      - name: Build read-only ARM64 map metadata helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "ndk;27.2.12479018"
+          NDK="${ANDROID_HOME}/ndk/27.2.12479018"
+          CC="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          mkdir -p dist
+          "${CC}" --target=aarch64-linux-android29 -static -O2 -Wall -Wextra -Werror \
+            -o dist/oneos_bpf_map_info switcher/native/oneos_bpf_map_info.c
+          file dist/oneos_bpf_map_info
+          readelf -h dist/oneos_bpf_map_info | grep -E 'Class:|Machine:'
+          python3 - <<'PY'
+          import runpy, subprocess
+          script = runpy.run_path("scripts/collect-oneui95-accecn-targeted.py")["DEVICE_SCRIPT"]
+          payload = script.replace("\r\n", "\n").replace("\r", "\n").encode("ascii")
+          assert b"\r" not in payload, "generated shell payload contains CR bytes"
+          subprocess.run(["sh", "-n"], input=payload, check=True)
+          print("LF-only Android shell payload and sh syntax passed")
+          PY
+      - name: Package collector and helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp scripts/collect-oneui95-accecn-targeted.py dist/
+          cat > dist/README.txt <<'EOF'
+          OneOS targeted ACCECN evidence collector
+
+          Windows requirements: Python 3 and Android platform-tools (adb), plus
+          KernelSU root access on the SM-X110. Extract this ZIP, connect the
+          tablet, authorize ADB, then run:
+
+            py -3 .\collect-oneui95-accecn-targeted.py
+
+          The collector writes a small ZIP locally and copies it to the tablet's
+          Download folder. It only reads loader/log and pinned map metadata.
+          It does not load or attach BPF programs, update or remove maps, or
+          change host networking. Any guest tethering payload mount is read-only
+          and is removed when collection ends.
+          EOF
+          (cd dist && zip -9 ../oneos-accecn-targeted-collector.zip \
+            collect-oneui95-accecn-targeted.py oneos_bpf_map_info README.txt)
+      - name: Upload collector package
+        uses: actions/upload-artifact@v4
+        with:
+          name: oneos-accecn-targeted-collector
+          path: oneos-accecn-targeted-collector.zip
+          if-no-files-found: error
+          retention-days: 30
