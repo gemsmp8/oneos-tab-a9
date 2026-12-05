@@ -69,10 +69,12 @@ jobs:
       - name: Build current guest manager from source
         run: ./scripts/build-guest-manager.sh --debug
 
-      - name: Run upstream model and root tests
+      - name: Run recovery UI, model and root regression tests
         id: tests
         working-directory: app-android
-        run: ./gradlew :core:model:test :core:root:test --no-daemon --continue --stacktrace
+        run: |
+          python3 ../scripts/test_setup_recovery_layout.py
+          ./gradlew :core:model:test :core:root:test --no-daemon --continue --stacktrace
 
       - name: Print generated documentation and root test failure details
         if: always()

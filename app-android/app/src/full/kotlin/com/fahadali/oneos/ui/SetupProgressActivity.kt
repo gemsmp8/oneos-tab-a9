@@ -12,6 +12,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import com.fahadali.oneos.R
+import com.fahadali.oneos.core.model.SetupPrimaryAction
+import com.fahadali.oneos.core.model.SetupPrimaryActionPolicy
 import com.fahadali.oneos.core.model.SetupPreviewTimeline
 import com.fahadali.oneos.core.model.FixAction
 import com.fahadali.oneos.core.model.ImageRef
@@ -803,27 +805,33 @@ class SetupProgressFragment : Fragment() {
             }
             PrepareJob.Phase.STOPPED, PrepareJob.Phase.FAILED -> {
                 val fix = s.plain?.takeIf { it.action != FixAction.NONE && it.action != FixAction.ACKNOWLEDGE && it.actionLabel != null }
-                // A session that ended with a force restart blocks every update until One UI's
-                // settings are restored: "Restore now", never "Retry update", which only met
-                // the same block again (owner's F8U and user reports, 11-08).
-                // 0.5.45: nor for a damaged download: Retry update read the same broken file again and failed the
-                // same way; Download again (then the new file) keeps the data too (SetupPlan.decide reads the stage).
-                if (s.plan?.keepsData == true && fix?.action != FixAction.RESTORE &&
-                    fix?.action != FixAction.DOWNLOAD_AGAIN && fix?.action != FixAction.CHOOSE_FILE
-                ) {
-                    show(primary, getString(R.string.retry_update)) { FixActions.run(a, FixAction.UPDATE, s.image) }
-                } else if (fix?.action == FixAction.RESTORE) {
-                    // 0.5.59: put One UI's settings back, then the same update again, in one tap.
-                    show(primary, fix.actionLabel) {
-                        primary.isEnabled = false
-                        Toast.makeText(a, R.string.restore_running, Toast.LENGTH_SHORT).show()
-                        com.fahadali.oneos.session.LogJob.recover(a) { ok ->
-                            primary.isEnabled = true
-                            if (ok) FixActions.run(a, FixAction.UPDATE, s.image)
-                            else Toast.makeText(a, com.fahadali.oneos.session.LogJob.state.message ?: getString(R.string.restore_failed), Toast.LENGTH_LONG).show()
+                // Keep terminal action selection in the pure model so interrupted-session recovery
+                // is regression tested independently of this Activity's view hierarchy.
+                val primaryAction = SetupPrimaryActionPolicy.select(
+                    terminal = true,
+                    keepsData = s.plan?.keepsData == true,
+                    fixAction = s.plain?.action,
+                    hasActionLabel = fix?.actionLabel != null,
+                )
+                when (primaryAction) {
+                    SetupPrimaryAction.RETRY_UPDATE ->
+                        show(primary, getString(R.string.retry_update)) { FixActions.run(a, FixAction.UPDATE, s.image) }
+                    SetupPrimaryAction.RESTORE_AND_RESUME -> {
+                        // Restore host settings first; resume only after root confirms recovery succeeded.
+                        show(primary, fix?.actionLabel) {
+                            primary.isEnabled = false
+                            Toast.makeText(a, R.string.restore_running, Toast.LENGTH_SHORT).show()
+                            com.fahadali.oneos.session.LogJob.recover(a) { ok ->
+                                primary.isEnabled = true
+                                if (ok) FixActions.run(a, FixAction.UPDATE, s.image)
+                                else Toast.makeText(a, com.fahadali.oneos.session.LogJob.state.message ?: getString(R.string.restore_failed), Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
-                } else show(primary, fix?.actionLabel) { if (fix != null) FixActions.run(a, fix.action, s.image) }
+                    SetupPrimaryAction.FIX ->
+                        show(primary, fix?.actionLabel) { if (fix != null) FixActions.run(a, fix.action, s.image) }
+                    SetupPrimaryAction.HIDDEN -> show(primary, null)
+                }
                 show(secondary, getString(R.string.setup_close)) { SystemsNav.home(a) }
             }
             PrepareJob.Phase.IDLE -> {
