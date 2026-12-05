@@ -41,8 +41,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager --install "ndk;27.2.12479018"
-          NDK="${ANDROID_HOME}/ndk/27.2.12479018"
+          NDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/ndk/27.2.12479018"
           CC="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           mkdir -p dist
           "${CC}" --target=aarch64-linux-android29 -static -O2 -Wall -Wextra -Werror \
