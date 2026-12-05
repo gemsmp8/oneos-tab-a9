@@ -8,6 +8,7 @@
 #include <linux/bpf.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -62,6 +63,55 @@ static int inspect(const char *path) {
            path, info.type, map_type_name(info.type), info.key_size,
            info.value_size, info.max_entries, info.map_flags, info.id,
            info.btf_id, info.btf_key_type_id, info.btf_value_type_id);
+    if (info.btf_id != 0) {
+        memset(&attr, 0, sizeof(attr));
+        attr.btf_id = info.btf_id;
+        long btf_fd = bpf_call(BPF_BTF_GET_FD_BY_ID, &attr);
+        if (btf_fd < 0) {
+            printf("pin=%s btf_status=get_fd_error errno=%d error=%s\n", path,
+                   errno, strerror(errno));
+        } else {
+            struct bpf_btf_info btf_info;
+            memset(&btf_info, 0, sizeof(btf_info));
+            memset(&attr, 0, sizeof(attr));
+            attr.info.bpf_fd = (uint32_t)btf_fd;
+            attr.info.info_len = sizeof(btf_info);
+            attr.info.info = (uint64_t)(uintptr_t)&btf_info;
+            if (bpf_call(BPF_OBJ_GET_INFO_BY_FD, &attr) < 0) {
+                printf("pin=%s btf_status=info_error errno=%d error=%s\n", path,
+                       errno, strerror(errno));
+            } else {
+                const char *dump = getenv("ONEOS_BPF_BTF_DUMP");
+                FILE *out = dump && *dump ? fopen(dump, "wb") : NULL;
+                if (!out) {
+                    printf("pin=%s btf_status=dump_path_unavailable\n", path);
+                } else {
+                    unsigned char *data = malloc(btf_info.btf_size);
+                    if (!data) {
+                        printf("pin=%s btf_status=allocation_error size=%u\n",
+                               path, btf_info.btf_size);
+                    } else {
+                        btf_info.btf = (uint64_t)(uintptr_t)data;
+                        memset(&attr, 0, sizeof(attr));
+                        attr.info.bpf_fd = (uint32_t)btf_fd;
+                        attr.info.info_len = sizeof(btf_info);
+                        attr.info.info = (uint64_t)(uintptr_t)&btf_info;
+                        if (bpf_call(BPF_OBJ_GET_INFO_BY_FD, &attr) < 0 ||
+                            fwrite(data, 1, btf_info.btf_size, out) != btf_info.btf_size) {
+                            printf("pin=%s btf_status=read_or_write_error errno=%d error=%s\n",
+                                   path, errno, strerror(errno));
+                        } else {
+                            printf("pin=%s btf_status=dumped id=%u bytes=%u path=%s\n",
+                                   path, btf_info.id, btf_info.btf_size, dump);
+                        }
+                        free(data);
+                    }
+                    fclose(out);
+                }
+            }
+            close((int)btf_fd);
+        }
+    }
     close((int)fd);
     return 0;
 }

@@ -49,38 +49,97 @@ copy_one() {
 } > "$OUT/host-loader-report.txt"
 
 FOUND=0
-for base in "$STAGE/rootfs/apex/com.android.tethering" "$STAGE/rootfs/apex/com.android.tethering"@* "$STAGE/rootfs/system/apex/com.android.tethering" "$STAGE/rootfs/system/apex/com.android.tethering"@* /apex/com.android.tethering /apex/com.android.tethering@*; do
-  [ -d "$base" ] || continue
-  if [ -f "$base/bin/netbpfload" ]; then
-    copy_one "$base/bin/netbpfload" guest/netbpfload && FOUND=1
-    copy_one "$base/apex_manifest.pb" guest/apex_manifest.pb || true
-    copy_one "$base/apex_manifest.json" guest/apex_manifest.json || true
-    echo "guest_loader_source=$base/bin/netbpfload" >> "$OUT/host-loader-report.txt"
-    break
-  fi
-done
-# If only the staged tethering payload is available, make a temporary
-# read-only mount and copy just netbpfload + manifest. Always remove our loop.
-OWN_LOOP=""; OWN_MOUNT=""
-cleanup() { [ -n "$OWN_MOUNT" ] && umount "$OWN_MOUNT" >/dev/null 2>&1 || true; [ -n "$OWN_LOOP" ] && losetup -d "$OWN_LOOP" >/dev/null 2>&1 || true; }
+ROOT_LOOP=""; ROOT_MOUNT=""; PAYLOAD_LOOP=""; PAYLOAD_MOUNT=""
+cleanup() {
+  [ -n "$PAYLOAD_MOUNT" ] && umount "$PAYLOAD_MOUNT" >/dev/null 2>&1 || true
+  [ -n "$PAYLOAD_LOOP" ] && losetup -d "$PAYLOAD_LOOP" >/dev/null 2>&1 || true
+  [ -n "$ROOT_MOUNT" ] && umount "$ROOT_MOUNT" >/dev/null 2>&1 || true
+  [ -n "$ROOT_LOOP" ] && losetup -d "$ROOT_LOOP" >/dev/null 2>&1 || true
+  [ -n "$PAYLOAD_MOUNT" ] && rm -rf "$PAYLOAD_MOUNT"
+  [ -n "$ROOT_MOUNT" ] && rm -rf "$ROOT_MOUNT"
+}
 trap cleanup EXIT HUP INT TERM
-if [ "$FOUND" -eq 0 ] && [ -f "$STAGE/tethering_payload.img" ] && command -v losetup >/dev/null 2>&1; then
-  MNT="$OUT/guest-apex-ro"; mkdir -p "$MNT"
-  OWN_LOOP=$(losetup -r -f "$STAGE/tethering_payload.img" 2>/dev/null || true)
-  if [ -n "$OWN_LOOP" ]; then
-    MAGIC=$(od -An -tx4 -j1024 -N4 "$STAGE/tethering_payload.img" 2>/dev/null | tr -d ' '); FS=ext4; [ "$MAGIC" = e0f5e1e2 ] && FS=erofs
-    if mount -t "$FS" -o ro,noload "$OWN_LOOP" "$MNT" 2>/dev/null || mount -t "$FS" -o ro "$OWN_LOOP" "$MNT" 2>/dev/null; then
-      OWN_MOUNT="$MNT"; copy_one "$MNT/bin/netbpfload" guest/netbpfload && FOUND=1
-      copy_one "$MNT/apex_manifest.pb" guest/apex_manifest.pb || true
-      copy_one "$MNT/apex_manifest.json" guest/apex_manifest.json || true
-      echo "guest_loader_source=$STAGE/tethering_payload.img (read-only)" >> "$OUT/host-loader-report.txt"
-    else echo 'guest_payload_mount=failed (read-only)' >> "$OUT/host-loader-report.txt"; losetup -d "$OWN_LOOP" >/dev/null 2>&1 || true; OWN_LOOP=""; fi
+copy_guest_loader() {
+  loader="$1"; [ -f "$loader" ] || return 1
+  copy_one "$loader" guest/netbpfload || return 1
+  base=${loader%/bin/netbpfload}
+  copy_one "$base/apex_manifest.pb" guest/apex_manifest.pb || true
+  copy_one "$base/apex_manifest.json" guest/apex_manifest.json || true
+  echo "guest_loader_source=$loader" >> "$OUT/host-loader-report.txt"
+  FOUND=1
+  return 0
+}
+# Never use the active /apex path as guest evidence: in this port it resolves
+# to the Android 16 host APEX. Read the stored guest image only.
+GUEST_ROOT=""
+if [ -f "$STAGE/rootfs/system/apex/com.android.tethering.apex" ] ||
+   [ -f "$STAGE/rootfs/system/apex/com.android.tethering.capex" ]; then
+  GUEST_ROOT="$STAGE/rootfs"
+fi
+if [ -z "$GUEST_ROOT" ] && [ -f "$STAGE/system.raw" ] && command -v losetup >/dev/null 2>&1; then
+  ROOT_MOUNT="$OUT/.guest-system-ro"; mkdir -p "$ROOT_MOUNT"
+  ROOT_LOOP=$(losetup -f 2>/dev/null || true)
+  if [ -n "$ROOT_LOOP" ] && losetup -r "$ROOT_LOOP" "$STAGE/system.raw" 2>/dev/null; then
+    ROOT_FS=ext4; MAGIC=$(od -An -tx4 -j1024 -N4 "$STAGE/system.raw" 2>/dev/null | tr -d ' ')
+    [ "$MAGIC" = e0f5e1e2 ] && ROOT_FS=erofs
+    if mount -t "$ROOT_FS" -o ro,noload "$ROOT_LOOP" "$ROOT_MOUNT" 2>/dev/null || mount -t "$ROOT_FS" -o ro "$ROOT_LOOP" "$ROOT_MOUNT" 2>/dev/null; then
+      GUEST_ROOT="$ROOT_MOUNT"
+      echo "guest_system_raw=mounted_read_only fs=$ROOT_FS" >> "$OUT/host-loader-report.txt"
+    else
+      losetup -d "$ROOT_LOOP" >/dev/null 2>&1 || true; ROOT_LOOP=""
+      echo 'guest_system_raw_mount=failed_read_only' >> "$OUT/host-loader-report.txt"
+    fi
   fi
 fi
-[ "$FOUND" -eq 1 ] || echo 'guest_netbpfload=not_found_in_staged_or_mounted_apex_paths' >> "$OUT/host-loader-report.txt"
+if [ -n "$GUEST_ROOT" ]; then
+  if [ "$FOUND" -eq 0 ]; then
+    APEX=""
+    for candidate in "$GUEST_ROOT/system/apex/com.android.tethering.apex" "$GUEST_ROOT/system/apex/com.android.tethering.capex"; do
+      [ -f "$candidate" ] && { APEX="$candidate"; break; }
+    done
+    if [ -n "$APEX" ]; then
+      TMP_APEX="$OUT/.guest-tethering.apex"; PAYLOAD="$OUT/.guest-tethering-payload.img"
+      case "$APEX" in
+        *.capex) unzip -p "$APEX" original_apex > "$TMP_APEX" 2>/dev/null || : ;;
+        *) cp "$APEX" "$TMP_APEX" 2>/dev/null || : ;;
+      esac
+      unzip -p "$TMP_APEX" apex_payload.img > "$PAYLOAD" 2>/dev/null || :
+      rm -f "$TMP_APEX"
+      if [ -s "$PAYLOAD" ]; then
+        PAYLOAD_LOOP=$(losetup -f 2>/dev/null || true); PAYLOAD_MOUNT="$OUT/.guest-apex-ro"; mkdir -p "$PAYLOAD_MOUNT"
+        if [ -n "$PAYLOAD_LOOP" ] && losetup -r "$PAYLOAD_LOOP" "$PAYLOAD" 2>/dev/null; then
+          PAYLOAD_FS=ext4; MAGIC=$(od -An -tx4 -j1024 -N4 "$PAYLOAD" 2>/dev/null | tr -d ' '); [ "$MAGIC" = e0f5e1e2 ] && PAYLOAD_FS=erofs
+          if mount -t "$PAYLOAD_FS" -o ro,noload "$PAYLOAD_LOOP" "$PAYLOAD_MOUNT" 2>/dev/null || mount -t "$PAYLOAD_FS" -o ro "$PAYLOAD_LOOP" "$PAYLOAD_MOUNT" 2>/dev/null; then
+            copy_guest_loader "$PAYLOAD_MOUNT/bin/netbpfload" || true
+            copy_one "$PAYLOAD_MOUNT/apex_manifest.pb" guest/apex_manifest.pb || true
+            copy_one "$PAYLOAD_MOUNT/apex_manifest.json" guest/apex_manifest.json || true
+            echo "guest_loader_source=$APEX (extracted and mounted read-only)" >> "$OUT/host-loader-report.txt"
+          else
+            losetup -d "$PAYLOAD_LOOP" >/dev/null 2>&1 || true; PAYLOAD_LOOP=""
+            echo 'guest_tethering_apex_mount=failed_read_only' >> "$OUT/host-loader-report.txt"
+          fi
+        fi
+      fi
+      rm -f "$PAYLOAD"
+    fi
+  fi
+fi
+if [ "$FOUND" -eq 0 ] && [ -f "$STAGE/tethering_payload.img" ] && command -v losetup >/dev/null 2>&1; then
+  PAYLOAD_LOOP=$(losetup -f 2>/dev/null || true); PAYLOAD_MOUNT="$OUT/.guest-apex-ro"; mkdir -p "$PAYLOAD_MOUNT"
+  if [ -n "$PAYLOAD_LOOP" ] && losetup -r "$PAYLOAD_LOOP" "$STAGE/tethering_payload.img" 2>/dev/null; then
+    PAYLOAD_FS=ext4; MAGIC=$(od -An -tx4 -j1024 -N4 "$STAGE/tethering_payload.img" 2>/dev/null | tr -d ' '); [ "$MAGIC" = e0f5e1e2 ] && PAYLOAD_FS=erofs
+    if mount -t "$PAYLOAD_FS" -o ro,noload "$PAYLOAD_LOOP" "$PAYLOAD_MOUNT" 2>/dev/null || mount -t "$PAYLOAD_FS" -o ro "$PAYLOAD_LOOP" "$PAYLOAD_MOUNT" 2>/dev/null; then
+      copy_guest_loader "$PAYLOAD_MOUNT/bin/netbpfload" || true
+      copy_one "$PAYLOAD_MOUNT/apex_manifest.pb" guest/apex_manifest.pb || true
+      copy_one "$PAYLOAD_MOUNT/apex_manifest.json" guest/apex_manifest.json || true
+      echo 'guest_loader_source=staged_tethering_payload.img (mounted read-only)' >> "$OUT/host-loader-report.txt"
+    else losetup -d "$PAYLOAD_LOOP" >/dev/null 2>&1 || true; PAYLOAD_LOOP=""; fi
+  fi
+fi
+[ "$FOUND" -eq 1 ] || echo 'guest_netbpfload=not_found_in_staged_guest_payload; host APEX was not used as guest evidence' >> "$OUT/host-loader-report.txt"
 {
   echo '=== pinned map metadata (read-only BPF object queries) ==='
-  if [ -x "$HELPER" ]; then "$HELPER"
+  if [ -x "$HELPER" ]; then ONEOS_BPF_BTF_DUMP="$OUT/host/sk_storage.btf" "$HELPER"
   elif command -v bpftool >/dev/null 2>&1; then
     for name in sk_storage l4s_accecn_enabled_map tcp_metrics_ringbuf; do bpftool -j map show pinned "/sys/fs/bpf/netd_shared/map_netd_$name" 2>&1 || true; done
   else echo "metadata_helper_missing=$HELPER; bpftool=unavailable"; fi
@@ -125,6 +184,73 @@ def elf_metadata(path: pathlib.Path) -> str:
     return "\n".join(lines)
 
 
+def parse_btf_layout(data: bytes, metadata_path: pathlib.Path) -> list[str]:
+    """Print the actual BTF layout attached to the pinned socket-storage map."""
+    report = ["host_sk_storage_value_btf_layout:"]
+    metadata = metadata_path.read_text(encoding="utf-8", errors="replace") if metadata_path.exists() else ""
+    match = re.search(r"pin=.*/map_netd_sk_storage .*?btf_value_type_id=(\d+)", metadata)
+    if not match:
+        return report + ["  value_type_id=unavailable"]
+    wanted = int(match.group(1))
+    magic, version, _flags, hdr_len, type_off, type_len, str_off, str_len = struct.unpack_from("<HBBIIIII", data)
+    if magic != 0xEB9F or version != 1:
+        raise ValueError("unsupported BTF header")
+    strings = data[hdr_len + str_off:hdr_len + str_off + str_len]
+
+    def btf_string(offset: int) -> str:
+        if offset >= len(strings):
+            return ""
+        end = strings.find(b"\0", offset)
+        return strings[offset:end if end >= 0 else len(strings)].decode("utf-8", "replace")
+
+    types: dict[int, tuple[int, str, int, int, list[tuple[str, int, int]]]] = {}
+    pos = hdr_len + type_off
+    end = pos + type_len
+    type_id = 1
+    while pos < end:
+        name_off, info, size_type = struct.unpack_from("<III", data, pos)
+        pos += 12
+        kind = (info >> 24) & 0x1f
+        vlen = info & 0xffff
+        kflag = info >> 31
+        members: list[tuple[str, int, int]] = []
+        if kind in (4, 5):
+            for _ in range(vlen):
+                no, member_type, bit_offset = struct.unpack_from("<III", data, pos)
+                pos += 12
+                members.append((btf_string(no), member_type, bit_offset))
+        elif kind == 1:
+            pos += 4
+        elif kind == 3:
+            pos += 12
+        elif kind in (6, 13):
+            pos += (8 if kind == 6 else 8) * vlen
+        elif kind in (14, 17):
+            pos += 4
+        elif kind == 15:
+            pos += 12 * vlen
+        elif kind == 19:
+            pos += 12 * vlen
+        types[type_id] = (kind, btf_string(name_off), size_type, kflag, members)
+        type_id += 1
+    resolved = wanted
+    seen: set[int] = set()
+    while resolved in types and types[resolved][0] in (8, 9, 10, 11, 18):
+        if resolved in seen:
+            raise ValueError("cyclic BTF typedef")
+        seen.add(resolved)
+        resolved = types[resolved][2]
+    if resolved not in types or types[resolved][0] != 4:
+        return report + [f"  typedef_id={wanted} resolved_type_id={resolved} is_not_struct"]
+    _kind, name, size, kflag, members = types[resolved]
+    report.append(f"  typedef_id={wanted} struct_id={resolved} name={name or '(anonymous)'} size={size}")
+    for field, field_type, encoded_offset in members:
+        bit_offset = encoded_offset & 0x00ffffff if kflag else encoded_offset
+        bit_size = encoded_offset >> 24 if kflag else 0
+        report.append(f"  offset={bit_offset // 8} bit={bit_offset % 8} bits={bit_size} name={field} type_id={field_type}")
+    return report
+
+
 def enrich(root: pathlib.Path) -> None:
     report = ["Targeted ACCECN follow-up evidence", "No BPF program was loaded or attached."]
     for rel in ("host/netbpfload", "host/bpfloader", "guest/netbpfload"):
@@ -136,6 +262,22 @@ def enrich(root: pathlib.Path) -> None:
         report.extend("  " + x.decode("ascii", "replace") for x in re.findall(rb"[\x20-\x7e]{3,}", manifest.read_bytes())[:80])
     info = root / "host-loader-report.txt"
     if info.is_file(): report.append(info.read_text(encoding="utf-8", errors="replace"))
+    host_loader = root / "host/netbpfload"
+    guest_loader = root / "guest/netbpfload"
+    if host_loader.is_file() and guest_loader.is_file():
+        host_hash = hashlib.sha256(host_loader.read_bytes()).hexdigest()
+        guest_hash = hashlib.sha256(guest_loader.read_bytes()).hexdigest()
+        report.append(f"guest_loader_identity: host_sha256={host_hash} guest_sha256={guest_hash} identical={host_hash == guest_hash}")
+        if host_hash == guest_hash:
+            report.append("guest_loader_evidence=INVALID_HOST_COPY; loader gating cannot be inferred from this binary")
+    else:
+        report.append("guest_loader_evidence=missing; host binary was not substituted")
+    btf = root / "host/sk_storage.btf"
+    if btf.is_file():
+        try:
+            report.extend(parse_btf_layout(btf.read_bytes(), root / "map-metadata.txt"))
+        except (ValueError, struct.error, IndexError) as exc:
+            report.append(f"host_sk_storage_btf_parse_error={exc}")
     log = root / "host-loader.log"
     text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
     versions = re.findall(r"NetBpfLoad\s+v(?:0\.)?([0-9]+)", text, re.IGNORECASE)
