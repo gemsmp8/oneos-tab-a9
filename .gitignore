@@ -16,3 +16,6 @@ __pycache__/
 # Generated guest manager APK; build with scripts/build-guest-manager.sh.
 switcher/assets/guest_manager.apk
 /out
+
+# Private APK signing material and GitHub Actions secret payload files.
+/local-signing/

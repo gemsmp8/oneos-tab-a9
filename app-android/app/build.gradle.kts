@@ -470,6 +470,9 @@ val releaseKeys: Properties? =
         Properties().apply { f.inputStream().use(::load) }
     }
 
+val persistentDebugSigning: Boolean =
+    (findProperty("oneos.persistentSigning") as String?)?.trim() == "true"
+
 android {
     sourceSets.getByName("main").kotlin.srcDir(rootProject.file("shared-guest-ui"))
     namespace = "com.fahadali.oneos"
@@ -664,6 +667,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (persistentDebugSigning) {
+                check(releaseKeys != null) {
+                    "Persistent APK signing was requested, but ~/.oneos-release/keystore.properties is missing."
+                }
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             // What friends get: not debuggable, signed with the OneOS release key.
             isMinifyEnabled = false

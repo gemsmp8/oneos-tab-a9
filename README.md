@@ -14,7 +14,17 @@ The One UI 9.5 Beta 2 image is recognized by its upstream metadata and is paired
 
 ## Build
 
-GitHub Actions runs blocking model and root tests, builds the guest manager from the checked-in source, builds the full debug APK, and uploads the APK with a SHA-256 checksum. The APK enables the upstream Android 16 → Android 17 experimental path; the app offers it only when the runtime host SDK and compatibility gates match.
+GitHub Actions runs blocking model and root tests, builds the guest manager from the checked-in source, signs the full debug APK with the persistent OneOS signing key from repository Actions secrets, verifies the APK certificate against that keystore, and uploads the APK with a SHA-256 checksum. The APK enables the upstream Android 16 → Android 17 experimental path; the app offers it only when the runtime host SDK and compatibility gates match. Once the persistent key is installed, later Actions builds can update each other. The earlier run #17 APK used an ephemeral runner key that cannot be recovered, so Android cannot update it with the new key; moving from that APK requires one uninstall/reinstall.
+
+### Configure persistent Actions signing
+
+The workflow requires two repository secrets: `ONEOS_SIGNING_KEYSTORE_BASE64` and `ONEOS_SIGNING_PASSWORD`. Generate the long-lived JKS and local secret-value files with:
+
+```sh
+python3 scripts/create-actions-signing-secrets.py
+```
+
+Add the contents of `local-signing/ONEOS_SIGNING_KEYSTORE_BASE64.txt` and `local-signing/ONEOS_SIGNING_PASSWORD.txt` under **Settings → Secrets and variables → Actions** with those exact names. Keep `local-signing/oneos-release.jks` backed up in a private, encrypted location; losing it prevents future APK updates. The helper output directory is ignored by Git. Never upload the keystore or password anywhere except the repository's encrypted Actions secrets.
 
 Do not treat a successful build as evidence of a successful One UI boot. GPU acceleration, SurfaceFlinger/HWC, Wi-Fi, Bluetooth, audio, brightness, rotation, and tablet-specific layout require on-device verification.
 
