@@ -144,9 +144,13 @@ jobs:
             echo "::error::apksigner could not verify the APK."
             exit 1
           }
+          {
+            echo "::group::apksigner public certificate report"
+            printf '%s\n' "${APKSIGNER_OUTPUT}"
+            echo "::endgroup::"
+          }
           ACTUAL="$(printf '%s\n' "${APKSIGNER_OUTPUT}" |
-            sed -nE 's/.*Signer #1 certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+).*/\1/p' |
-            head -n 1 | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+            awk '{ line=tolower($0); if (line ~ /sha-256 digest/) { sub(/^.*digest:[[:space:]]*/, "", line); gsub(/[^a-f0-9]/, "", line); print line; exit } }')"
           echo "Expected signer certificate SHA-256: ${EXPECTED}"
           echo "Actual APK certificate SHA-256: ${ACTUAL:-not-found}"
           if [[ ! "${EXPECTED}" =~ ^[a-f0-9]{64}$ || ! "${ACTUAL}" =~ ^[a-f0-9]{64}$ || "${ACTUAL}" != "${EXPECTED}" ]]; then
