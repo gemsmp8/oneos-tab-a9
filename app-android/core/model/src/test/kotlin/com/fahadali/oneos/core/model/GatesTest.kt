@@ -413,6 +413,48 @@ class GatesTest {
     }
 
     @Test
+    fun tabA9SwitchWithInitializedGuestDataFitsLowCapacityStorage() {
+        val profile = Profiles.TAB_A9WIFI
+        val image = Images.byId(profile.choices.first().imageId)!!
+        val facts = Fixtures.facts(
+            model = "SM-X110",
+            device = "gta9wifi",
+            soc = SocProps(manufacturer = "MediaTek", model = "MT8781V/NA"),
+            oneUi = "80000",
+            sdk = 36,
+            panels = listOf(Panel(0, "Built-in Screen", 1340, 800, 213f, 213f)),
+            hinge = false,
+            inputs = listOf("sec_touchscreen"),
+        ).copy(androidRelease = "16")
+        val prepared = stage(profile, image.id).copy(dataStaged = true)
+        val input = GateInput(facts, false, false, null, prepared, freeBytes = 2L * SpaceRule.GIB)
+        val report = SwitchGates.evaluate(GatePhase.SWITCH, input, listOf(profile))
+
+        assertEquals(profile, report.profile)
+        assertEquals(image, report.image)
+        assertEquals(2L * SpaceRule.GIB, report.launchBytes)
+        assertEquals(Level.OK, report.level(SwitchGates.ID_SPACE))
+        assertEquals(
+            Level.BLOCK,
+            SwitchGates.evaluate(
+                GatePhase.SWITCH,
+                input.copy(freeBytes = 2L * SpaceRule.GIB - 1),
+                listOf(profile),
+            ).level(SwitchGates.ID_SPACE),
+        )
+
+        // If One UI has not created its guest package database yet, retain the
+        // full first-boot allocation; merely extracting system.raw is not enough.
+        val uninitialized = SwitchGates.evaluate(
+            GatePhase.SWITCH,
+            input.copy(stage = prepared.copy(dataStaged = false), freeBytes = 10L * SpaceRule.GIB),
+            listOf(profile),
+        )
+        assertEquals(SpaceRule.LAUNCH_BYTES, uninitialized.launchBytes)
+        assertEquals(Level.BLOCK, uninitialized.level(SwitchGates.ID_SPACE))
+    }
+
+    @Test
     fun battery() {
         val i = input(Bundles.F8U)
         fun level(b: BatteryInfo?) = eval(GatePhase.SWITCH, i.copy(facts = i.facts.copy(battery = b))).level(SwitchGates.ID_BATTERY)

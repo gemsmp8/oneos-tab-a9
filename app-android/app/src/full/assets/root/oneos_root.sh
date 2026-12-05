@@ -97,17 +97,18 @@
 # Reads of One UI's user data, never written: selfupdate reads the app's own
 # downloaded update; bring-collect reads the data folders of the packages the
 # owner chose (through /proc/1/root) and copies them into the stage.
-# Apart from purge (and remove and bring, through it), nothing is ever deleted except this script's own files: incoming/*.part,
-# incoming/plan and incoming/received, and an old system.raw that a new one
-# replaces (an image, never user data). Everything else that is in the way is
-# moved to $STAGE/attic/<epoch>/. Every refusal comes before the first change
-# of its verb (`@@REFUSED <why>`, exit 2); bad arguments exit 3, a failed
-# write exits 4 (`@@FAILED <what>`). The renames of migrate_legacy are no
-# verb's: they come first, and stay when the verb then refuses.
+# Apart from purge (and remove and bring, through it), nothing is ever deleted except this script's own files:
+# incoming/*.part, incoming/plan and incoming/received, a replaced system.raw (never user data), and top-level regular
+# scratch files in $STAGE/tmp when launch has proved the stage idle. That tmp directory is oneos_switch.sh's private
+# TMPDIR; it is regenerated at every session. Logs and guest data are outside it and are never cleaned here. Everything
+# else that is in the way is moved to $STAGE/attic/<epoch>/. Every refusal comes before the first change except that safe
+# stale-scratch cleanup may precede launch's free-space refusal (`@@REFUSED <why>`, exit 2); bad arguments exit 3, a
+# failed write exits 4 (`@@FAILED <what>`). The renames of migrate_legacy are no verb's: they come first, and stay
+# when the verb then refuses.
 #
 # Tests (StageScriptTest, under dash and busybox ash) set ONEOS_TEST_ROOT to a
 # fake root folder: every path below gets that prefix, and launch refuses after
-# its checks and its session.env line, before anything starts. As uid 0 the
+# its checks and its session.env line, before anything starts. Launch also tests the safe cleanup. As uid 0 the
 # prefix is refused outright.
 
 umask 022
@@ -1801,9 +1802,53 @@ do_launch() {
     is_dec "$cap" && is_dec "${temp#-}" || refuse "battery not readable"
     [ "$cap" -ge 30 ] || [ "$st" = Charging ] || [ "$st" = Full ] || refuse "battery at $cap% and not charging"
     [ "$temp" -lt 420 ] || refuse "battery too warm"
+
+    # oneos_switch.sh uses this private directory only for temporary shell
+    # scripts and mksh TMPDIR files. launch has already proved that no session,
+    # loop mount or bridge is active. Clear only its top-level regular files;
+    # never follow links or recurse, and preserve the log capture and guest data.
+    tmp="$STAGE/tmp"
+    [ ! -L "$tmp" ] || refuse "$tmp is a symlink"
+    if [ -e "$tmp" ]; then
+        [ -d "$tmp" ] || refuse "$tmp is not a folder"
+        [ "$(stat -c %u "$tmp" 2>/dev/null)" = "$ROOT_UID" ] || refuse "$tmp is not owned by OneOS"
+        [ "$(stat -c %a "$tmp" 2>/dev/null)" = 700 ] || refuse "$tmp permissions are unsafe"
+        for f in "$tmp"/* "$tmp"/.[!.]* "$tmp"/..?*; do
+            [ -e "$f" ] || [ -L "$f" ] || continue
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            [ "$(stat -c %u "$f" 2>/dev/null)" = "$ROOT_UID" ] || refuse "temporary file is not owned by OneOS"
+        done
+        for f in "$tmp"/* "$tmp"/.[!.]* "$tmp"/..?*; do
+            [ -e "$f" ] || [ -L "$f" ] || continue
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            rm -f "$f" || die "could not clear stale launch temporary file"
+        done
+    fi
+
+    # A missing package database means first boot can still allocate guest
+    # /data (8 GiB). The extracted system.raw and an empty /data directory do
+    # not prove that allocation has happened. Once packages.xml exists under
+    # real, non-link directories, first-boot allocation is not reserved again.
+    # ART can still grow guest /data: keep 1 GiB for logs and 1 GiB headroom.
+    data_staged=0
+    data_dir="$STAGE/data"
+    data_system="$data_dir/system"
+    packages="$data_system/packages.xml"
+    if [ -d "$data_dir" ] && [ ! -L "$data_dir" ] &&
+        [ -d "$data_system" ] && [ ! -L "$data_system" ] &&
+        [ -f "$packages" ] && [ ! -L "$packages" ]; then
+        data_staged=1
+    fi
+    if [ "$data_staged" = 1 ]; then
+        launch_need=2147483648
+        launch_need_text="2 GiB (initialized guest data)"
+    else
+        launch_need=11811160064
+        launch_need_text="11 GiB (first-boot guest data)"
+    fi
     set -- $(stat -f -c '%a %S' "$DATA" 2>/dev/null)
-    [ $# -eq 2 ] && ge "$(awk -v a="$1" -v s="$2" 'BEGIN { printf "%.0f", a * s }')" 11811160064 ||
-        refuse "less than 11 GiB free on /data"
+    [ $# -eq 2 ] && ge "$(awk -v a="$1" -v s="$2" 'BEGIN { printf "%.0f", a * s }')" "$launch_need" ||
+        refuse "less than $launch_need_text free on /data"
 
     # This launch's Google services choice (the Switch screen; Prepare wrote 0),
     # its Cool down when hot (Advanced; Prepare wrote 1), its Samsung IMS choice

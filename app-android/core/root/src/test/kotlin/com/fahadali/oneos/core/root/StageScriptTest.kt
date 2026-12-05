@@ -53,7 +53,7 @@ class StageScriptTest {
         val set: PackageSet = PackageSets.byId(profile.choice(imageId)!!.packageSetId)!!
         val files: Map<String, ByteArray> = (RootScript.SCRIPTS + set.names).associateWith { n ->
             when (n) {
-                "host_installd.txt" -> Shipped.installdFixture.readBytes()
+                "host_installd.txt" -> installdSource().readBytes()
                 "guest_props.sh" -> "echo \"fake guest_props \$1\"\nexit \${FAKE_RC:-0}\n".toByteArray()
                 else -> "$n stand-in\n".toByteArray()
             }
@@ -73,10 +73,13 @@ class StageScriptTest {
 
         fun receiveRaw() = fr.run(RootScript.Verb.RECEIVE, "system.raw", raw.size.toString(), Hashes.sha256(raw), stdin = raw)
 
+        private fun installdSource(): File =
+            if (Images.byId(imageId)?.sdk == 36) File(Shipped.installdFixture.parentFile, "host_installd_a16.txt") else Shipped.installdFixture
+
         fun table(fingerprint: String = fr.props.getValue("ro.build.fingerprint")): FakeRoot.Run {
             val t = InstalldTableFormat.write(
                 fingerprint, "/system/framework/framework.jar", Hashes.sha256(fr.frameworkJar),
-                InstalldTableFormat.parseLegacy(Shipped.installdFixture.readText()),
+                InstalldTableFormat.parseLegacy(installdSource().readText()),
             ).toByteArray()
             return fr.run(RootScript.Verb.TABLE, t.size.toString(), stdin = t)
         }
@@ -153,6 +156,65 @@ class StageScriptTest {
         assertEquals(SessionEnv.generate(s.profile), File(stage, "session.env").readText())
         assertFalse(File(stage, "session/current.json").exists())
         assertFalse(File(stage, "takeover_app.log").exists())
+    }
+
+    @Test
+    fun tabA9InstalledGuestUsesStageAwareSpaceAndCleansOnlyStaleScratch() = eachShell { fr ->
+        fr.props["ro.product.model"] = "SM-X110"
+        fr.props["ro.product.device"] = "gta9wifi"
+        fr.props["ro.soc.model"] = "MT8781V/NA"
+        fr.props["ro.build.version.sdk"] = "36"
+        fr.props["ro.build.fingerprint"] = "samsung/gta9wifi/gta9wifi:16/UP1A.231005.007/SMX110:user/release-keys"
+        fr.writeProps()
+        val s = Stager(fr, Profiles.TAB_A9WIFI)
+        s.prepare()
+
+        // A live/unreturned session blocks launch before any temporary-file
+        // cleanup, so recovery scratch is not removed while the guest may use it.
+        val tmp = File(fr.stage, "tmp")
+        tmp.mkdirs()
+        FakeRoot.exec(listOf("chmod", "700", tmp.path))
+        val stale = File(tmp, "guest_modules.sh").apply { writeText("keep until idle") }
+        File(fr.stage, "persist_session.active").writeText("format=2\nboot_id=old\n")
+        val activeSnapshot = fr.snapshot()
+        refused(s.launch(), "restore One UI's settings")
+        assertEquals(activeSnapshot, fr.snapshot())
+        assertTrue(stale.isFile)
+        File(fr.stage, "persist_session.active").delete()
+        stale.delete()
+
+        // Before the package database exists, the extracted system.raw alone
+        // does not satisfy the first-boot /data reserve.
+        fr.env["ONEOS_TEST_FREE_BYTES"] = (10L * 1024 * 1024 * 1024).toString()
+        val before = fr.snapshot()
+        refused(s.launch(), "11 GiB")
+        assertEquals("a low-space refusal must leave the prepared stage unchanged", before, fr.snapshot())
+
+        // Samsung packages do not match the other guest-family markers. Their
+        // existing package database still proves guest /data was initialized.
+        val packages = File(fr.stage, "data/system/packages.xml")
+        packages.parentFile.mkdirs()
+        packages.writeText("""<?xml version="1.0"?><packages><package name="com.samsung.android.launcher"/></packages>""")
+        File(tmp, "guest_modules.sh").writeText("stale runtime scratch")
+        File(tmp, "mksh.tmp").writeText("stale shell scratch")
+        val nested = File(tmp, "nested").apply { mkdirs() }
+        File(nested, "preserve").writeText("not top-level shell scratch")
+        val link = File(tmp, "linked")
+        java.nio.file.Files.createSymbolicLink(link.toPath(), packages.toPath())
+        val logs = File(fr.root, "data/local/tmp/oneos_logs/session.log")
+        logs.parentFile.mkdirs()
+        logs.writeText("preserve full session logs")
+
+        fr.env["ONEOS_TEST_FREE_BYTES"] = (2L * 1024 * 1024 * 1024).toString()
+        refused(s.launch(), "test root: every launch check passed")
+        assertTrue("the stage image is reused", File(fr.stage, "system.raw").isFile)
+        assertTrue("guest data is preserved", packages.isFile)
+        assertFalse("stale switcher scratch is cleaned", File(tmp, "guest_modules.sh").exists())
+        assertFalse("stale shell scratch is cleaned", File(tmp, "mksh.tmp").exists())
+        assertTrue("nested user/runtime content is not recursively deleted", File(nested, "preserve").isFile)
+        assertTrue("links are not followed or deleted", java.nio.file.Files.isSymbolicLink(link.toPath()))
+        assertEquals("session logs must not be cleaned", "preserve full session logs", logs.readText())
+        assertTrue("runtime temporary directory remains ready for the next switch", tmp.isDirectory)
     }
 
     @Test

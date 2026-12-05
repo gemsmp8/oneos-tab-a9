@@ -2,9 +2,12 @@ package com.fahadali.oneos.core.model
 
 /**
  * Free space a session needs (gate G9, docs/app/DESIGN.md section 4.3, AA17).
- * Staging: the image's unpacked size + its files + 8 GiB staged data + 1 GiB
- * logs + 2 GiB margin (the downloaded .gz is already on disk). At launch the
- * image is staged, so only data + logs + margin ([LAUNCH_BYTES]) must be free.
+ * Staging: the image's unpacked size + its files + 8 GiB for first-boot guest
+ * data + 1 GiB of bounded logs + 2 GiB margin (the downloaded .gz is already
+ * on disk). After guest data is initialized, switching does not reserve the
+ * first-boot allocation again: ART and package-manager writes can still grow
+ * guest /data, so the existing 1 GiB margin remains alongside the 1 GiB log
+ * cap. system.raw and current guest data are not counted as new writes.
  */
 object SpaceRule {
     const val GIB: Long = 1L shl 30
@@ -18,13 +21,13 @@ object SpaceRule {
     /** Free at launch: data + logs + margin, 11 GiB. */
     const val LAUNCH_BYTES: Long = STAGED_DATA_BYTES + LOGS_BYTES + MARGIN_BYTES
 
-    /** Margin when the guest data is already staged: nothing new is written but the session's logs. */
+    /** Additional host/recovery reserve after guest /data is initialized; session logs are reserved separately. */
     const val STAGED_MARGIN_BYTES: Long = 1 * GIB
 
-    /** Free at launch when the system is already set up with its data: logs + margin, 2 GiB. */
+    /** Free at launch after /data/system/packages.xml exists: log cap + 1 GiB host/recovery margin. */
     const val LAUNCH_STAGED_BYTES: Long = LOGS_BYTES + STAGED_MARGIN_BYTES
 
-    /** Free needed to switch: [LAUNCH_STAGED_BYTES] when the guest's data is already in the stage, else [LAUNCH_BYTES]. */
+    /** Free needed to switch: [LAUNCH_STAGED_BYTES] only for initialized guest data; otherwise reserve first-boot data. */
     fun launch(dataStaged: Boolean): Long = if (dataStaged) LAUNCH_STAGED_BYTES else LAUNCH_BYTES
 
     /** An image of [imageBytes] + data + logs + margin (the probe builds' rule, files not counted). */

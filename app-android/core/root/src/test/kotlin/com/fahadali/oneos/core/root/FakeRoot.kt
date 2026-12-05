@@ -90,7 +90,8 @@ class FakeRoot(
         val stat = exec(listOf("sh", "-c", "command -v stat")).trim()
         stub("stat", """
             if [ "${'$'}1" = -f ] && [ "${'$'}2" = -c ] && [ "${'$'}3" = '%a %S' ]; then
-                echo '8388608 4096'
+                free="${'$'}{ONEOS_TEST_FREE_BYTES:-34359738368}"
+                echo "${'$'}((free / 4096)) 4096"
             else
                 exec '$stat' "${'$'}@"
             fi

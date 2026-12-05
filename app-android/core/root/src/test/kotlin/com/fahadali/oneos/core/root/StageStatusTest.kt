@@ -88,6 +88,20 @@ class StageStatusTest {
 
     /** status.list reads a 0.3.6 stage at its old path until the root script renames it: the same status. */
     @Test
+    fun samsungGuestPackageDatabaseCountsAsInitializedData() {
+        // status.list emits no family marker for Samsung packages. The app
+        // classifies that as OTHER, which is still initialized guest data;
+        // it must not be confused with a missing or empty package database.
+        val samsung = status(prepared(mapOf("stage.guest" to "")))
+        assertEquals(GuestData.OTHER, samsung.guest)
+        assertTrue(samsung.stageState(profile)!!.dataStaged)
+
+        val missing = status(prepared(mapOf("stage.guest" to "packages none\n")))
+        assertEquals(GuestData.EMPTY, missing.guest)
+        assertFalse(missing.stageState(profile)!!.dataStaged)
+    }
+
+    @Test
     fun aStageAtItsOldPathReadsTheSame() {
         val old = prepared().mapValues { (k, v) -> if (k == "stage.hashes" || k == "stage.table") v.replace("$s/", "${RootScript.LEGACY_STAGE}/") else v }
         assertTrue(old.getValue("stage.hashes").contains("/data/local/tmp/lineage_stage/"))
